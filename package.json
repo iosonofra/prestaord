@@ -13,6 +13,7 @@
     "check:dialog": "node scripts/check-dialog-accessibility.mjs",
     "check:orders-empty": "node scripts/check-orders-empty-state.mjs",
     "check:responsive": "node scripts/check-responsive.mjs",
+    "check:order-import": "node scripts/check-order-import.mjs",
     "check:review-flow": "node scripts/check-review-flow.mjs",
     "check:remaining-ui": "node scripts/check-remaining-ui.mjs",
     "check:success-dialog": "node scripts/check-success-dialog.mjs",

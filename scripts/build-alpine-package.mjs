@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 const root = process.cwd();
 const distRoot = path.join(root, 'dist');
@@ -14,6 +15,7 @@ const sourceDirectories = [
   'integrations',
   'public',
   'scripts',
+  'shared',
   'src',
 ];
 
@@ -21,10 +23,11 @@ const sourceFiles = [
   '.env.example',
   '.gitignore',
   'INSTALL_ALPINE.md',
+  'AGGIORNAMENTO.md',
+  'avvia-app.bat',
   'README.md',
   'package-lock.json',
   'package.json',
-  'templates_export.csv',
 ];
 
 function crc32(buffer) {
@@ -105,6 +108,11 @@ async function zipFolder(folder, zipPath) {
   return entries.length;
 }
 
+// Only delete the fixed staging directory inside this workspace's dist.
+if (path.dirname(path.resolve(stage)) !== path.resolve(root, 'dist') || path.basename(stage) !== packageName) {
+  throw new Error('Percorso staging non valido: eliminazione annullata.');
+}
+console.log(`Staging verificato: ${path.resolve(stage)}`);
 await fs.rm(stage, { recursive: true, force: true });
 await fs.rm(destination, { force: true });
 await fs.mkdir(stage, { recursive: true });
@@ -115,6 +123,8 @@ for (const directory of sourceDirectories) {
 for (const file of sourceFiles) {
   await fs.copyFile(path.join(root, file), path.join(stage, file));
 }
+// Never ship the operator's catalog. Existing installations restore their CSV.
+await fs.writeFile(path.join(stage, 'templates_export.csv'), 'ID,Nome\n', 'utf8');
 
 await fs.mkdir(path.join(stage, 'dist'), { recursive: true });
 await fs.cp(path.join(distRoot, 'app'), path.join(stage, 'dist', 'app'), { recursive: true });
@@ -125,16 +135,23 @@ await fs.writeFile(path.join(stage, 'RELEASE_ALPINE.txt'), [
   `Generato: ${new Date().toISOString()}`,
   'Integrazioni browser: 1.3.3',
   '',
-  'Aggiornamento di una installazione Git esistente:',
-  '  git pull --ff-only',
-  '  npm ci --omit=dev',
-  '  rc-service prestashop-order-console restart',
+  'Installazione e aggiornamento: leggere AGGIORNAMENTO.md e INSTALL_ALPINE.md.',
+  'Frontend e integrazioni già compilati: npm ci --omit=dev --ignore-scripts.',
   '',
   'Non estrarre questo ZIP sopra una installazione Git esistente.',
-  'I dati locali (.env, app-config.json, cache, log e backup) non sono inclusi.',
+  'I dati locali (.env, app-config.json, catalogo, cache, bozze, importazioni, log e backup) non sono inclusi.',
+  'Conservare order-import-jobs/ per mantenere recuperi e protezioni contro i duplicati.',
   '',
 ].join('\n'), 'utf8');
 
+const manifestFiles=await listFiles(stage);
+await fs.writeFile(path.join(stage,'PACKAGE-MANIFEST.json'),JSON.stringify({
+  generatedAt:new Date().toISOString(),
+  files:await Promise.all(manifestFiles.map(async entry=>({path:entry.relativePath,sha256:createHash('sha256').update(await fs.readFile(entry.absolutePath)).digest('hex')}))),
+},null,2)+'\n');
+
 const fileCount = await zipFolder(stage, destination);
+const digest=createHash('sha256').update(await fs.readFile(destination)).digest('hex');
+await fs.writeFile(`${destination}.sha256`,`${digest}  ${path.basename(destination)}\n`);
 console.log(`Pacchetto Alpine creato: ${destination}`);
 console.log(`File inclusi: ${fileCount}`);

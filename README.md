@@ -87,6 +87,258 @@ Lo stile dell'interfaccia è mantenuto in un unico layer
 `frontend/src/styles.css`; colori, spaziature, tipografia, raggi e ombre sono
 centralizzati in `frontend/src/tokens.css`.
 
+## Importazione ordini da CSV
+
+La sezione **Importa ordini** supporta il formato del file
+`order_1384086466143330947. NON CARICATO.csv`: separatore `;`, righe articolo,
+riepiloghi `Total` e `Rounded`. È possibile trascinare o selezionare un CSV
+fino a 5 MB, con un solo ordine e fino a 200 articoli. Righe dello stesso
+ordine devono condividere destinatario, indirizzo e spese di spedizione;
+queste ultime sono considerate una sola volta per ordine.
+
+La bozza consente di:
+
+- associare automaticamente tutti gli ordini al cliente PrestaShop fisso **314615**, leggendone i dati dal negozio;
+- usare un solo nuovo indirizzo dal CSV, identico per consegna e fatturazione e collegato al cliente 314615;
+- precompilare un campo unico **Nome e cognome destinatario** da `beneficiary_name`, lasciandolo modificabile;
+- caricare automaticamente ogni prodotto usando direttamente `item_identifier` come ID PrestaShop, indicando l'eventuale ID combinazione;
+- riconoscere automaticamente i codici paese CSV supportati, inclusi `FRA` e `SWE`, lasciando gli altri da confermare nel menu;
+- modificare quantità, prezzi IVA inclusa e spedizione; Euro e stato attesa bonifico sono precompilati leggendo gli ID del negozio, restando modificabili;
+- usare Italiano come lingua predefinita (risolta dal codice `it` attivo), modificandola se necessario, e scegliere il corriere manuale oppure **Automatico PrestaShop (da determinare)**;
+- salvare anche bozze incomplete e riaprirle da `order-drafts/`, esclusa da Git;
+- verificare in sola lettura cliente, paese dell'indirizzo, prodotti, combinazioni e altri riferimenti su PrestaShop;
+- dopo la verifica e una conferma esplicita, creare l'ordine reale e recuperare le operazioni interrotte dal **Registro importazioni**.
+
+`order_reference` resta un riferimento interno di origine: è conservato nella
+bozza e nell'anteprima delle note interne, insieme a `comments`. Non è il
+riferimento ordine PrestaShop, che verrà generato dal negozio alla creazione.
+Nome e cognome sono visualizzati su un'unica riga; per i campi tecnici
+dell'indirizzo la prima parola viene usata come nome e le restanti come
+cognome, mantenendo sempre il nome completo originale. Il salvataggio e la
+riapertura aggiornano anche le vecchie bozze al cliente e all'indirizzo unico.
+Se si modifica l'ID prodotto o se una lettura fallisce, **Aggiorna cliente e
+prodotti** ricarica i dati senza modificare il negozio.
+
+La valuta viene risolta cercando `EUR` fra quelle attive; lo stato finale
+richiesto deriva da `PS_OS_BANKWIRE`, con ricerca del nome attesa bonifico
+come alternativa. Il metodo di pagamento iniziale è **Bonifico bancario**.
+Le scelte già presenti nelle bozze sono conservate; i valori mancanti sono
+compilati alla lettura del CSV, alla riapertura o con l'aggiornamento dei dati.
+
+Il corriere automatico resta un'intenzione della bozza, senza un ID fittizio.
+La politica viene letta da `PS_CARRIER_DEFAULT`: `-1` indica il più economico
+disponibile, `-2` il più veloce, un ID positivo il predefinito configurato.
+La scelta effettiva richiede le opzioni del carrello con indirizzo, articoli,
+restrizioni e tariffe: la sola lista `carriers` non prova la disponibilità
+per quel destinatario. La verifica preliminare non crea carrelli. Alla conferma,
+PrestaShop sceglie il corriere sul carrello completo. Se si sceglie un corriere
+manuale, il flusso verifica che PrestaShop abbia effettivamente assegnato quello.
+La spedizione IVA inclusa rimane quella del CSV: dopo la creazione vengono
+riconciliati `orders` e `order_carriers`, ricalcolando l'imponibile con il
+gruppo fiscale del corriere realmente assegnato.
+Per questi ordini interni il flusso accettato è: creazione con lo stato
+`PS_OS_WS_PAYMENT` del negozio (attualmente 12), poi passaggio allo stato
+finale selezionato (predefinito 10, attesa bonifico), tramite
+`POST /api/order_histories` con `sendemail=0`. Il pagamento registrato e le
+eventuali email o automazioni della creazione rimangono; la configurazione
+globale non viene modificata. Il componente `src/orderImportState.js`
+salva un punto di recupero prima del cambio stato, controlla cliente e
+carrello della ricevuta e rilegge l'ordine per verificare l'esito. In caso
+di timeout o errore conserva l'ID esistente: si riprova solo il cambio stato,
+senza ricreare l'ordine. Il componente è collegato al flusso reale di importazione.
+Se il totale nativo iniziale differisce dal CSV, PrestaShop può assegnare uno
+stato iniziale di errore; il flusso registra lo stato osservato, riconcilia gli
+importi e verifica lo stato finale. Le notifiche iniziali possono precedere la
+riconciliazione e riportare i valori iniziali calcolati dal negozio.
+
+Per questi ordini fanno fede `item_unit_price_including_taxes` (prezzo del
+singolo prodotto) e `shipping_price_including_taxes` (spedizione per ordine).
+Entrambi contengono già l'IVA: la bozza mantiene gli importi finali e scorpora
+le imposte previste da PrestaShop per il gruppo fiscale di ciascun prodotto
+e per il paese, provincia e CAP di consegna. I campi CSV
+`*_excluding_taxes` sono conservati come origine e non determinano l'imponibile.
+Gli imponibili sono calcolati automaticamente, con sei decimali interni per i
+prezzi unitari; il riepilogo visualizza importi a due decimali. Anche riaprendo
+una vecchia bozza le aliquote sono rilette dai Webservice e gli imponibili
+sono ricalcolati dagli importi inclusi. Il vecchio 22% fisso non viene riusato.
+Le regole supportano priorità per CAP/provincia e imposte combinate o
+consecutive del gestore standard PrestaShop. Ecotasse separate e letture
+fiscali incomplete sono segnalate senza inventare un'aliquota.
+Modificare destinazione o ID prodotto invalida il calcolo precedente: usare
+**Aggiorna cliente e prodotti** oppure **Verifica dati su PrestaShop**.
+Per la spedizione si usa il gruppo fiscale del corriere selezionato. Finché
+il corriere è automatico, l'IVA spedizione e il riepilogo netto complessivo
+restano da determinare; il totale lordo CSV è sempre visibile. Durante la
+creazione le imposte e gli importi vengono riletti e verificati. Il flusso
+interrompe la riconciliazione se righe, imposte o prezzi creati differiscono
+dal previsto, senza riscrivere arbitrariamente le imposte delle righe ordine.
+
+La bozza resta aperta cambiando sezione. Le modifiche non salvate vengono
+segnalate prima di sostituirla o chiudere la pagina. I dati personali salvati
+nelle bozze restano sul server locale e sono accessibili tramite la sessione
+applicativa, come le altre API operative.
+
+La pagina controlla i permessi correnti della chiave già configurata e indica
+quelli mancanti. Per la creazione servono `POST`
+su `addresses` (nuovo indirizzo), `carts`, `orders`, `specific_prices` e
+`order_histories` (stato finale), `customer_threads` e `customer_messages`
+(nota privata collegata all'ordine); `PUT` su `orders` e `order_carriers`
+(riconciliazione spedizione), oltre alle letture delle
+risorse mostrate nella pagina. I permessi si modificano in PrestaShop,
+**Parametri avanzati → Webservice**, e si ricontrollano con **Aggiorna collegamento**.
+
+Per creare un ordine:
+
+1. Caricare il CSV, controllare destinatario, prodotti, prezzi e impostazioni.
+2. Premere **Verifica e continua**. Questa fase esegue soltanto letture
+   remote e salva localmente una verifica valida 15 minuti.
+3. Nella schermata **Conferma l'ordine**, controllare destinatario, articoli,
+   stato finale e totale. Spuntare la conferma e premere **Conferma e crea ordine**.
+   **Modifica dati** permette di tornare alla bozza; le modifiche annullano la
+   verifica. Una verifica scaduta richiede un nuovo controllo prima dell'invio.
+4. Durante l'invio compare un unico pannello di avanzamento. La ricevuta
+   **Ordine creato su PrestaShop** appare solo a procedura completata e mostra
+   riferimento, ID, stato effettivo e importi IVA inclusa. La bozza viene nascosta.
+   **Importa un altro CSV** apre un caricamento vuoto; **Vai al registro** apre
+   lo storico. Le informazioni tecniche e il confronto CSV restano consultabili
+   nei dettagli espandibili.
+5. Se l'ordine esiste ma manca un passaggio, usare **Completa importazione**;
+   se l'esito è incerto, **Verifica e recupera**. Entrambe le azioni riprendono
+   lo stesso tentativo senza reinviare automaticamente POST incerti.
+
+La conferma della creazione è distinta dalla verifica degli importi. Se i prezzi
+nativi differiscono da quelli richiesti, il pannello **Ordine creato, importi
+da verificare** mostra prodotti, spedizione e totale richiesti e riletti su
+PrestaShop. Il controllo viene eseguito anche riaprendo il tentativo nel registro.
+Il flusso riallinea via PUT i prezzi unitari e i totali delle righe, la spedizione,
+il pagamento registrato e i totali ordine. **Completa importazione** applica lo
+stesso flusso ai tentativi interrotti, senza ricreare l'ordine o il pagamento.
+Prima degli aggiornamenti verifica che ci sia un solo ordine per riferimento,
+un solo pagamento nella stessa valuta e nessuna fattura, nota di credito, reso,
+sconto o ecotassa. Le associazioni IVA devono già coincidere con la destinazione:
+il Webservice standard non può modificarle.
+
+Servono GET su `order_payments`, `order_invoices` e `order_slip`, oltre a GET/PUT
+su `order_details`, `order_carriers` e `orders`. PUT su `order_payments` è richiesto
+solo se l'importo del pagamento differisce; in quel caso il permesso viene
+controllato prima di modificare gli importi. Ogni PUT salva prima il punto di
+recupero e viene verificato con GET. Un PUT applicato con risposta persa viene
+riconosciuto al recupero; modifiche concorrenti rispetto al punto salvato fermano
+il flusso. Il Webservice esegue più richieste, non una transazione unica.
+
+I PUT degli ordini includono l'intero insieme dei campi scalari scrivibili:
+PrestaShop 1.7.6.5 azzera gli opzionali omessi. Il riferimento viene conservato;
+`current_state=0` usa il no-op di `setWsCurrentState`/`setCurrentState` per
+conservare lo stato senza aggiungere uno storico con email. Lo stato effettivo
+viene applicato separatamente tramite `order_histories` con `sendemail=0`.
+I nodi XML vuoti con soli attributi vengono serializzati come stringhe vuote.
+Il recupero può ripristinare riferimento e tracking corrotti dal vecchio PUT
+solo quando identità, pagamento e importi corrispondono al registro salvato.
+Le note private usano token di 12 caratteri, come richiesto dal database 1.7.6.5.
+
+Quando sono corretti gli importi dei prodotti, la ricevuta mostra **Ordine creato,
+importi allineati**, il pagamento verificato e il limite fiscale: i valori interni
+di `order_detail_tax` non vengono ricalcolati dal PUT standard. Questo esito
+conferma l'allineamento operativo, non un ricalcolo fiscale completo. Le cifre
+di imponibile e IVA nel riepilogo derivano dai prezzi e dalle aliquote verificate.
+Il pagamento modificato è una registrazione PrestaShop; non viene effettuata
+alcuna operazione bancaria o sul gateway.
+
+Il modulo di bonifico viene ricavato dall'ordine più recente fra quelli con
+`ps_wirepayment` e `bankwire`, evitando di scegliere un modulo dismesso solo
+perché compare negli ordini storici. Anche le bozze precedenti vengono aggiornate.
+Il flusso crea un indirizzo per entrambe le
+destinazioni, il carrello e prezzi specifici limitati a quel carrello, poi
+l'ordine, lo stato finale e una nota privata con riferimento e data origine.
+I prezzi di catalogo e la configurazione globale del negozio restano invariati.
+Il totale `Rounded` non viene applicato automaticamente.
+
+Il campo **Messaggio ordine**, nella sezione Spedizione e dati ordine, è
+precompilato con il riferimento CSV e modificabile prima della conferma.
+Il testo passa al `gift_message` del carrello e dell'ordine: è il messaggio
+visibile nella sezione Spedizione di PrestaShop. Lasciandolo vuoto non viene
+mostrato alcun messaggio; sono ammessi al massimo 2000 caratteri, senza
+`< > { }` (validazione nativa `isMessage`). Il codice tecnico resta nella nota
+privata e nell'identificativo dell'indirizzo di importazione. I nuovi carrelli
+si recuperano tramite cliente e indirizzo univoco, anche quando due ordini hanno
+lo stesso messaggio. I tentativi precedenti conservano il vecchio marker nel
+carrello durante il recupero; gli ordini già creati non vengono aggiornati.
+
+Il registro durevole è in `order-import-jobs/` (escluso da Git), con chiave per
+negozio, cliente e riferimento CSV. Conservare questa directory insieme ai
+dati applicativi quando si aggiorna o trasferisce l'app. I file possono
+contenere dati personali della bozza; le risposte API mostrano solo il riepilogo
+operativo, senza credenziali Webservice o chiavi cliente. Le risorse remote
+incomplete non vengono cancellate automaticamente.
+
+Ogni POST ha un punto di recupero salvato prima della richiesta. Dopo un
+timeout l'app cerca la risorsa per identificatore di importazione o carrello.
+Se l'esito resta incerto, non ritenta il POST automaticamente: occorre una
+verifica manuale. Un riferimento già importato non genera un altro ordine.
+Un doppio clic o due richieste concorrenti sullo stesso riferimento sono
+protetti da un lock locale.
+
+Il registro mostra riferimento CSV, riferimento/ID ordine, esito e totale.
+La sezione **Importa ordini** ha due sottovoci: **Carica CSV** e
+**Registro importazioni**. Cambiare vista conserva la bozza aperta.
+L'intera area di caricamento accetta un singolo CSV trascinato dal computer
+oppure selezionato con un clic; durante il trascinamento viene evidenziata.
+**Archivia** nasconde una voce; **Mostra anche voci archiviate → Ripristina** la
+rende nuovamente visibile. I dati di recupero e il blocco dei duplicati sono
+conservati. Queste azioni non inviano scritture a PrestaShop e sono bloccate
+mentre è in corso un'operazione sullo stesso riferimento.
+
+**Elimina** rimuove definitivamente la voce dal registro, anche dalle archiviate,
+dopo una conferma. La voce non può essere ripristinata e gli ordini PrestaShop
+restano invariati. Viene mantenuto solo un controllo tecnico con gli ID precedenti,
+senza il contenuto della bozza, per impedire importazioni duplicate. Ricaricando
+lo stesso CSV, l'app verifica con GET che gli ordini siano assenti e ripete
+il controllo prima dell'invio. Un ordine presente o una verifica non disponibile
+bloccano la nuova importazione; un invio precedente incerto richiede anche
+almeno due minuti dall'invio originale. Le vecchie verifiche preliminari sono
+invalidate e un nuovo tentativo usa nuove risorse.
+
+Aprendo una voce con un ID ordine salvato, l'app verifica anche il negozio:
+un ID locale non dimostra che l'ordine esista ancora. Se tutti gli ID collegati
+rispondono 404 e il carrello non ha ordini, la voce indica **Ordine non più
+presente su PrestaShop**. Se la voce è archiviata, **Sblocca riferimento CSV**
+richiede una conferma esplicita e ripete le letture prima dello sblocco.
+Una verifica indisponibile o un ordine ancora presente impediscono lo sblocco.
+Lo storico precedente viene conservato in `order-import-jobs/history/`;
+le verifiche preliminari precedenti vengono invalidate. Occorre una nuova
+verifica e una nuova conferma per creare l'ordine, con un nuovo carrello e
+identificatori delle risorse diversi da quelli del tentativo precedente.
+Lo sblocco non crea, modifica o elimina risorse sul negozio.
+
+Il riepilogo separa gli importi ordine (prodotti, spedizione e totale IVA inclusa)
+dai valori originali CSV, con importi in formato italiano, valuta e differenza
+tra i totali. Le nuove letture CSV conservano il dettaglio originale anche dopo
+modifiche ai prezzi o alle quantità. Per i file precedenti privi del dettaglio,
+i valori originali mancanti sono indicati come non disponibili. Imponibile e
+IVA sono consultabili nel dettaglio espandibile; dopo una nuova importazione
+completata il riepilogo include i totali verificati sul negozio.
+
+Se il tentativo incerto usava il vecchio modulo bonifico e gli ordini recenti
+ne indicano uno diverso, il registro propone **Ritenta con modulo corretto**.
+Richiede una nuova conferma esplicita, almeno due minuti dal tentativo precedente
+e una lettura aggiornata che confermi l'assenza di ordini sul carrello e la sua
+appartenenza al cliente previsto. Riusa indirizzo, carrello e prezzi già salvati;
+registra la correzione prima dell'invio. Il recupero ordinario non reinvia POST
+incerti. I nuovi errori conservano stato HTTP e messaggio PrestaShop con
+credenziali oscurate; le risposte perse dei tentativi precedenti non sono recuperabili.
+
+Il flusso iniziale supporta ordini fisici senza personalizzazioni, senza
+sconti/confezioni aggiunti dal negozio e senza fattura emessa durante la
+procedura. Ordini suddivisi in più spedizioni o più ordini, fatture inattese,
+ecotasse non gestite e difformità delle righe vengono segnalati come da
+verificare, conservando gli ID eventualmente già creati e senza duplicarli.
+
+Verifiche: `npm test`, `npm run frontend:build` e `npm run check:order-import`.
+Quest'ultimo esegue il flusso desktop/mobile completo, compresa la creazione,
+con Chrome o Edge, Webservice simulato e dati locali isolati; non contatta il
+negozio reale. Se necessario
+impostare `CHROME_PATH` al percorso del browser.
+
 ## Ordini sincronizzati
 
 Dalle **Impostazioni** puoi caricare gli stati disponibili da PrestaShop, selezionarne più di uno e sincronizzare gli ordini da usare nell’app.

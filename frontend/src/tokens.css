@@ -1,33 +1,29 @@
-/* Hallmark · tokens: Calendly-clean Operational Console · anchor hue: calendly-blue */
+/* Order Console design system
+   Primitive → semantic → component tokens. */
+
 :root {
-  --color-paper: oklch(98.6% 0.005 250);
-  --color-paper-2: oklch(96.6% 0.011 250);
-  --color-surface: oklch(100% 0 0);
-  --color-surface-2: oklch(98.2% 0.008 250);
-  --color-glass: oklch(100% 0 0 / 0.84);
-  --color-glass-strong: oklch(100% 0 0 / 0.94);
-  --color-ink: oklch(24% 0.071 253);
-  --color-ink-2: oklch(42% 0.058 253);
-  --color-muted: oklch(52% 0.055 253);
-  --color-rule: oklch(88.8% 0.023 252);
-  --color-rule-soft: oklch(93.7% 0.014 252);
-  --color-rail: oklch(100% 0 0);
-  --color-rail-2: oklch(98.2% 0.008 250);
-  --color-accent: oklch(56% 0.22 260);
-  --color-accent-ink: oklch(42% 0.19 260);
-  --color-accent-soft: oklch(94.5% 0.055 260);
-  --color-ok: oklch(47% 0.14 154);
-  --color-ok-soft: oklch(95% 0.04 154);
-  --color-warning: oklch(64% 0.14 82);
-  --color-warning-soft: oklch(96% 0.048 82);
-  --color-danger: oklch(50% 0.18 28);
-  --color-danger-soft: oklch(96% 0.045 28);
-  --color-focus: oklch(56% 0.22 260);
+  /* Primitive: color */
+  --blue-50: #f5f9ff;
+  --blue-100: #eaf2ff;
+  --blue-600: #2563eb;
+  --blue-700: #1d4ed8;
+  --navy-950: #10233f;
+  --navy-700: #405674;
+  --navy-600: #5e718c;
+  --slate-25: #fbfcfe;
+  --slate-50: #f8fafc;
+  --slate-100: #f4f7fb;
+  --slate-200: #e8eef5;
+  --slate-300: #d7e0ec;
+  --green-50: #eaf7ef;
+  --green-600: #0f7445;
+  --amber-50: #fff7dd;
+  --amber-600: #a16207;
+  --red-50: #fff0f0;
+  --red-600: #c43d3d;
+  --white: oklch(100% 0 0);
 
-  --font-display: "Aptos Display", Aptos, Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-body: Aptos, Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-
+  /* Primitive: scale */
   --space-3xs: 0.25rem;
   --space-2xs: 0.5rem;
   --space-xs: 0.75rem;
@@ -35,23 +31,101 @@
   --space-md: 1.5rem;
   --space-lg: 2rem;
   --space-xl: 3rem;
-
-  --text-xs: 0.75rem;
-  --text-sm: 0.875rem;
+  --text-xs: 0.78rem;
+  --text-sm: 0.9rem;
   --text-md: 1rem;
   --text-lg: 1.25rem;
   --text-xl: 1.5rem;
   --text-2xl: 2rem;
+  --radius-sm: 8px;
+  --radius-md: 11px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-full: 999px;
+  --shadow-sm: 0 1px 2px oklch(24% 0.07 253 / 0.05);
+  --shadow-md: 0 10px 28px oklch(24% 0.07 253 / 0.08);
+  --shadow-lg: 0 18px 54px oklch(24% 0.07 253 / 0.12);
+  --shadow-popover: 0 18px 42px oklch(24% 0.07 253 / 0.18);
+  --shadow-search: 0 2px 8px oklch(24% 0.07 253 / 0.04);
+  --shadow-search-focus: 0 8px 20px oklch(24% 0.07 253 / 0.08);
+  --shadow-drawer: -18px 0 48px oklch(20% 0.035 250 / 0.2);
 
+  /* Semantic */
+  --color-page: var(--slate-100);
+  --color-page-subtle: var(--slate-50);
+  --color-surface: var(--white);
+  --color-surface-subtle: var(--slate-50);
+  --color-surface-selected: var(--blue-50);
+  --color-text: var(--navy-950);
+  --color-text-secondary: var(--navy-700);
+  --color-text-muted: var(--navy-600);
+  --color-border: var(--slate-300);
+  --color-border-subtle: var(--slate-200);
+  --color-primary: var(--blue-600);
+  --color-primary-hover: var(--blue-700);
+  --color-primary-foreground: var(--white);
+  --color-primary-subtle: var(--blue-100);
+  --color-success: var(--green-600);
+  --color-success-subtle: var(--green-50);
+  --color-warning: var(--amber-600);
+  --color-warning-subtle: var(--amber-50);
+  --color-destructive: var(--red-600);
+  --color-destructive-subtle: var(--red-50);
+  --color-focus: var(--blue-600);
+  --color-overlay: oklch(20% 0.035 250 / 0.3);
+
+  /* Compatibility aliases */
+  --color-paper: var(--slate-25);
+  --color-paper-2: var(--color-page);
+  --color-surface-2: var(--color-surface-subtle);
+  --color-glass: oklch(100% 0 0 / 0.88);
+  --color-glass-strong: oklch(100% 0 0 / 0.96);
+  --color-ink: var(--color-text);
+  --color-ink-2: var(--color-text-secondary);
+  --color-muted: var(--color-text-muted);
+  --color-rule: var(--color-border);
+  --color-rule-soft: var(--color-border-subtle);
+  --color-rail: var(--color-surface);
+  --color-rail-2: var(--color-surface-subtle);
+  --color-accent: var(--color-primary);
+  --color-accent-ink: var(--color-primary-hover);
+  --color-accent-soft: var(--color-primary-subtle);
+  --color-ok: var(--color-success);
+  --color-ok-soft: var(--color-success-subtle);
+  --color-warning-soft: var(--color-warning-subtle);
+  --color-danger: var(--color-destructive);
+  --color-danger-soft: var(--color-destructive-subtle);
+
+  /* Component */
+  --sidebar-width: 216px;
+  --topbar-height: 64px;
+  --page-gutter: 1.25rem;
+  --brand-mark-size: 2.375rem;
+  --status-height: 1.875rem;
+  --panel-bg: var(--color-surface);
+  --panel-border: var(--color-border-subtle);
+  --panel-radius: var(--radius-lg);
+  --panel-shadow: var(--shadow-sm);
+  --panel-shadow-raised: var(--shadow-md);
+  --control-height: 42px;
+  --control-bg: var(--color-surface);
+  --control-border: var(--color-border);
+  --control-radius: var(--radius-md);
+
+  --font-display: "Aptos Display", Aptos, Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-body: Aptos, Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-short: 140ms;
   --dur-med: 220ms;
 
-  --radius-input: 11px;
-  --radius-card: 14px;
-  --radius-panel: 18px;
-  --radius-pill: 999px;
-  --shadow-card: 0 1px 2px oklch(24% 0.07 253 / 0.04), 0 14px 34px oklch(24% 0.07 253 / 0.07);
-  --shadow-glass: 0 18px 54px oklch(24% 0.07 253 / 0.1);
+  --radius-input: var(--radius-md);
+  --radius-control: var(--radius-md);
+  --radius-card: var(--radius-lg);
+  --radius-panel: var(--radius-xl);
+  --radius-pill: var(--radius-full);
+  --shadow-control: var(--shadow-sm);
+  --shadow-card: var(--panel-shadow-raised);
+  --shadow-glass: var(--shadow-lg);
 }

@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import './styles.css';
+import OrderImportPage from './OrderImportPage.jsx';
 import { buildSuccessSummary } from './success-summary.js';
 import { getReplacementGate } from './replacement-gate.js';
 import { formatSelectedOrders, getOrderSelectionStatus } from './order-selection-status.js';
@@ -42,6 +43,11 @@ import {
   resolveOrderSearchFilters,
   resetOrderSearch,
 } from './order-search-filters.js';
+import {
+  countAdvancedOrderFilters,
+  getDefaultWorkbenchPanel,
+  getWorkbenchStage,
+} from './progressive-workbench.js';
 
 export { getInitialOrderFilters, initialFilters, resetOrderSearch };
 
@@ -224,11 +230,11 @@ export function SuccessDialog({ result, onViewLogs, onNewOperation }) {
             <h2 id="successTitle">
               {hasSuccesses
                 ? hasErrors ? 'Completata con errori' : 'Sostituzione completata'
-                : 'Nessuna riga modificata'}
+                : 'Nessun articolo modificato'}
             </h2>
             <p id="successDescription">
               {successfulRows.length} di {requestedCount}{' '}
-              {requestedCount === 1 ? 'riga modificata' : 'righe modificate'} con{' '}
+              {requestedCount === 1 ? 'articolo modificato' : 'articoli modificati'} con{' '}
               <strong>{product.id} {product.name}</strong>
             </p>
           </div>
@@ -236,7 +242,7 @@ export function SuccessDialog({ result, onViewLogs, onNewOperation }) {
         {hasSuccesses && (
           <section className="successGroup" aria-labelledby="updatedRowsTitle">
             <h3 id="updatedRowsTitle">
-              Righe modificate <Badge tone="ok">{successfulRows.length}</Badge>
+              Articoli modificati <Badge tone="ok">{successfulRows.length}</Badge>
             </h3>
             <div className="successList" role="list">
               {successfulRows.map((row) => (
@@ -363,6 +369,7 @@ function UnlockDialog({ request, onUnlocked, onStatus }) {
 function App() {
   const { request, saveToken } = useSessionApi();
   const [page, setPage] = useState('orders');
+  const [importOpened, setImportOpened] = useState(false);
   const [locked, setLocked] = useState(false);
   const [settings, setSettings] = useState(emptySettings);
   const [orderStates, setOrderStates] = useState([]);
@@ -822,7 +829,7 @@ function App() {
     }
 
     await run(`order-${order.id}`, async () => {
-      setStatus('Carico righe ordine...');
+      setStatus('Carico gli articoli dell’ordine...');
       const data = await request(`/api/orders/${encodeURIComponent(order.id)}`);
       const next = new Map(selectedOrders);
       next.set(String(data.order.id), data.order);
@@ -879,7 +886,7 @@ function App() {
 
   function chooseProduct(product) {
     setSelectedProduct(product);
-    setStatus(`Prodotto selezionato: ${product.name}`, 'ok');
+    setStatus(`Prodotto ${product.id} selezionato`, 'ok');
     invalidateSafety();
   }
 
@@ -894,10 +901,10 @@ function App() {
       const exactMatch = matchedProducts.find(p => String(p.id) === String(item.id));
       if (exactMatch) {
         setSelectedProduct(exactMatch);
-        setStatus(`Prodotto selezionato: ${exactMatch.name}`, 'ok');
+        setStatus(`Prodotto ${exactMatch.id} selezionato`, 'ok');
       } else if (matchedProducts.length === 1) {
         setSelectedProduct(matchedProducts[0]);
-        setStatus(`Prodotto selezionato: ${matchedProducts[0].name}`, 'ok');
+        setStatus(`Prodotto ${matchedProducts[0].id} selezionato`, 'ok');
       } else {
         setStatus('Prodotto non trovato su PrestaShop', 'error');
       }
@@ -907,7 +914,7 @@ function App() {
 
   async function preparePreview() {
     if (!selectedProduct) throw new Error('Seleziona il prodotto destinazione.');
-    if (!selectedRows.size) throw new Error('Seleziona almeno una riga ordine.');
+    if (!selectedRows.size) throw new Error('Seleziona almeno un articolo dell’ordine.');
     await run('preview', async () => {
       setStatus('Preparo revisione...');
       const data = await request('/api/order-details/preview-replace-product', {
@@ -961,6 +968,7 @@ function App() {
     setProductQuery('');
     setProducts([]);
     setTemplates([]);
+    setStatus('Pronto', 'neutral');
     invalidateSafety();
   }
 
@@ -980,6 +988,7 @@ function App() {
     setSuccessResult(null);
     if (alreadyReset) {
       setPage('orders');
+      setStatus('Pronto', 'neutral');
       return;
     }
     await resetCompletedWorkflow();
@@ -1129,6 +1138,10 @@ function App() {
             <ShoppingCart className="icon" aria-hidden="true" />
             <span className="navLabel">Ordini</span>
           </button>
+          <button aria-label="Importa ordini" title="Importa ordini" aria-current={page === 'import' ? 'page' : undefined} className={cx(page === 'import' && 'active')} onClick={() => { setImportOpened(true); setPage('import'); }}>
+            <Upload className="icon" aria-hidden="true" />
+            <span className="navLabel">Importa ordini</span>
+          </button>
           <button
             aria-label="Impostazioni"
             aria-current={page === 'settings' ? 'page' : undefined}
@@ -1151,7 +1164,7 @@ function App() {
             }}
           >
             <PackageSearch className="icon" aria-hidden="true" />
-            <span className="navLabel">Rapidi</span>
+            <span className="navLabel">Catalogo rapido</span>
           </button>
           <button
             aria-label="Registro attività"
@@ -1161,7 +1174,7 @@ function App() {
             onClick={() => { setPage('logs'); loadLogs().catch((err) => setStatus(err.message, 'error')); }}
           >
             <FileClock className="icon" aria-hidden="true" />
-            <span className="navLabel">Log</span>
+            <span className="navLabel">Registro</span>
           </button>
         </nav>
         <CacheStatusCard
@@ -1179,15 +1192,19 @@ function App() {
                 ? 'Sostituzioni ordini'
                 : page === 'settings'
                   ? 'Impostazioni operative'
+                  : page === 'import'
+                    ? 'Importa ordini da CSV'
                   : page === 'templates'
                     ? 'Risultati rapidi prodotti'
-                    : 'Log'}
+                    : 'Registro attività'}
             </h1>
             <p>
               {page === 'orders'
                 ? selectedOrders.size
-                  ? `${formatSelectedOrders(selectedOrders.size)} · ${selectedRows.size} righe pronte`
-                  : 'Filtra gli ordini, scegli le righe e indica il prodotto sostitutivo.'
+                  ? `${formatSelectedOrders(selectedOrders.size)} · ${selectedRows.size} articoli pronti`
+                  : 'Filtra gli ordini, scegli gli articoli e indica il prodotto sostitutivo.'
+                : page === 'import'
+                  ? 'Carica il CSV e verifica cliente, articoli e indirizzo della bozza.'
                 : page === 'templates'
                   ? `${templateStatus?.count || 0} prodotti rapidi · ${canonicalGroups.length} gruppi di prodotti.`
                   : page === 'settings'
@@ -1196,16 +1213,18 @@ function App() {
             </p>
           </div>
           <div className="statusCluster">
-            <Badge
+            {page !== 'import' ? <Badge
               tone={orderSync.running ? 'accent' : cacheStatus?.count ? 'ok' : 'warning'}
               role="status"
               aria-live="polite"
               aria-atomic="true"
             >
               {orderSync.badge}
-            </Badge>
-            <Badge tone={selectedRows.size ? 'accent' : 'neutral'}>{selectedRows.size} righe</Badge>
-            <div className={cx('status', `status-${status.tone}`)} role="status" aria-live="polite">{status.text}</div>
+            </Badge> : null}
+            {page === 'orders' ? (
+              <Badge tone={selectedRows.size ? 'accent' : 'neutral'}>{selectedRows.size} articoli</Badge>
+            ) : null}
+            {page !== 'import' ? <div className={cx('status', `status-${status.tone}`)} role="status" aria-live="polite">{status.text}</div> : null}
             {settings.appPasswordEnabled ? (
               <IconButton icon={LogOut} variant="ghost" onClick={logout}>Esci</IconButton>
             ) : null}
@@ -1259,6 +1278,8 @@ function App() {
           />
         ) : null}
 
+        <div hidden={page !== 'import'}>{!locked && importOpened ? <OrderImportPage request={request} /> : null}</div>
+
         {page === 'settings' ? (
           <SettingsPage
             settings={settings}
@@ -1297,9 +1318,9 @@ function App() {
               setLogPage(1);
               run('logs', () => loadLogs({ type: value, page: 1 }));
             }}
-            onSearch={() => {
+            onSearch={(overrides = {}) => {
               setLogPage(1);
-              return run('logs', () => loadLogs({ page: 1 }));
+              return run('logs', () => loadLogs({ ...overrides, page: 1 }));
             }}
             onClear={() => {
               setLogFilter('all');
@@ -1334,9 +1355,9 @@ function App() {
             error={templateItemsError}
             canonicalGroups={canonicalGroups}
             canonicalError={canonicalGroupsError}
-            onSearch={() => {
+            onSearch={(nextQuery = templateItemsQuery) => {
               setTemplateItemsPage(1);
-              return run('template-items', () => loadTemplateItems({ page: 1 }));
+              return run('template-items', () => loadTemplateItems({ query: nextQuery, page: 1 }));
             }}
             onClear={() => {
               setTemplateItemsQuery('');
@@ -1375,13 +1396,45 @@ function OrdersWorkbench(props) {
     unassociatedRows,
   } = getCanonicalSelectionState(selectedRowObjects, canonicalGroups);
   const [productPickerOpen, setProductPickerOpen] = useState(false);
+  const [ordersConfirmed, setOrdersConfirmed] = useState(false);
   const unassociatedProductIds = [...new Set(unassociatedRows.map((row) => String(row.productId)))];
   const showProductPicker = !selectedProduct || productPickerOpen;
   const loadingOrderRows = String(busy).startsWith('order-');
-  const stage = readyToConfirm ? 'confirm' : selectedProduct ? 'review' : selectedRows.size ? 'product' : selectedOrders.size ? 'rows' : 'orders';
+  const stage = getWorkbenchStage({
+    selectedOrderCount: selectedOrders.size,
+    ordersConfirmed,
+    selectedRowCount: selectedRows.size,
+    hasSelectedProduct: Boolean(selectedProduct),
+    readyToConfirm,
+  });
+  const [activePanel, setActivePanel] = useState(() => getDefaultWorkbenchPanel(stage));
+  const advancedFilterCount = countAdvancedOrderFilters(filters, initialFilters.limit);
+  const selectedOrderIds = selectedOrderList.map((order) => String(order.id));
+  const visibleOrderIds = selectedOrderIds.slice(0, 3);
+  const hiddenOrderCount = Math.max(0, selectedOrderIds.length - visibleOrderIds.length);
+
+  useEffect(() => {
+    setActivePanel(getDefaultWorkbenchPanel(stage));
+  }, [stage]);
+
+  useEffect(() => {
+    if (!selectedOrders.size) setOrdersConfirmed(false);
+  }, [selectedOrders.size]);
+
+  function toggleOrderFromQueue(order, checked) {
+    setOrdersConfirmed(false);
+    return onToggleOrder(order, checked);
+  }
+
+  function continueToRows() {
+    if (!selectedOrders.size) return;
+    setOrdersConfirmed(true);
+    setActivePanel('rows');
+  }
+
   const stageCopy = {
     orders: ['Scegli gli ordini', 'Filtra e seleziona uno o più ordini da modificare.'],
-    rows: ['Seleziona le righe', 'Apri il dettaglio e marca solo le righe prodotto da sostituire.'],
+    rows: ['Scegli gli articoli', 'Seleziona soltanto gli articoli dell’ordine che vuoi sostituire.'],
     product: ['Scegli il sostitutivo', 'Cerca il nuovo prodotto e controlla riferimento e stato.'],
     review: ['Apri la revisione', 'Confronta prodotto attuale e nuovo prima della verifica.'],
     confirm: [
@@ -1391,24 +1444,69 @@ function OrdersWorkbench(props) {
         : 'L’anteprima è pronta: puoi confermare la modifica reale.',
     ],
   };
+  const orderSearchPanel = (
+    <div className="operationFilters">
+      <Field
+        label="Ordine"
+        hint={!filters.orderState && filters.q
+          ? 'Ricerca globale: controlla tutti gli stati PrestaShop.'
+          : 'Cerca per ID, riferimento o cliente.'}
+      >
+        <input
+          value={filters.q}
+          onChange={(event) => setFilters({ ...filters, q: event.target.value })}
+          onKeyDown={(event) => { if (event.key === 'Enter') onSearchOrders(); }}
+          placeholder="ID, riferimento o cliente"
+        />
+      </Field>
+      <Field label="Stato" hint="Facoltativo: restringe i risultati della ricerca.">
+        <select value={filters.orderState} onChange={(event) => setFilters({ ...filters, orderState: event.target.value })}>
+          <option value="">Nessun filtro di stato</option>
+          {orderStates.map((state) => <option key={state.id} value={state.id}>{state.name}</option>)}
+        </select>
+      </Field>
+      <IconButton icon={Search} busy={busy === 'orders'} onClick={() => onSearchOrders(filters)} variant="primary">
+        Cerca ordini
+      </IconButton>
+      <details className="advancedOrderFilters" defaultOpen={advancedFilterCount > 0}>
+        <summary>
+          <span>Altri filtri</span>
+          {advancedFilterCount ? <Badge tone="neutral">{advancedFilterCount} attivi</Badge> : <span>Date e limite</span>}
+          <ChevronRight className="icon" aria-hidden="true" />
+        </summary>
+        <div className="advancedOrderFiltersBody">
+          <Field label="Da">
+            <input type="date" value={filters.dateFrom} onChange={(event) => setFilters({ ...filters, dateFrom: event.target.value })} />
+          </Field>
+          <Field label="A">
+            <input type="date" value={filters.dateTo} onChange={(event) => setFilters({ ...filters, dateTo: event.target.value })} />
+          </Field>
+          <Field label="Limite">
+            <select value={filters.limit} onChange={(event) => setFilters({ ...filters, limit: event.target.value })}>
+              {['20', '50', '100', '250', '500', '1000'].map((value) => <option key={value} value={value}>Primi {value}</option>)}
+            </select>
+          </Field>
+        </div>
+      </details>
+    </div>
+  );
 
   return (
-    <section className="workbench operationConsole">
+    <section className={cx('workbench operationConsole', activePanel === 'orders' && selectedOrders.size && 'hasOrderSelectionDock')}>
       <ConfigurationBanner
         settings={settings}
         onOpenSettings={() => onNavigate('settings')}
       />
       <header className="operationHeader panel">
         <div className="operationLead">
-          <span className="eyebrow">Operazione guidata</span>
           <h2>{stageCopy[stage][0]}</h2>
           <p>{stageCopy[stage][1]}</p>
         </div>
         <div className="operationSteps" aria-label="Avanzamento operazione">
           {[
-            ['orders', 'Ordini', selectedOrders.size > 0],
-            ['rows', 'Righe', selectedRows.size > 0],
-            ['product', 'Prodotto', Boolean(selectedProduct)],
+            ['orders', 'Ordini', ordersConfirmed],
+            ['rows', 'Articoli', selectedRows.size > 0],
+            ['product', 'Sostitutivo', Boolean(selectedProduct)],
             ['confirm', verificationRequired ? 'Verifica' : 'Anteprima', readyToConfirm],
           ].map(([key, label, done], index) => (
             <div key={label} className={cx('operationStep', done && 'done', (stage === key || (stage === 'review' && key === 'confirm')) && 'current')}>
@@ -1420,32 +1518,74 @@ function OrdersWorkbench(props) {
         <IconButton icon={RotateCcw} variant="ghost" onClick={onClear}>Nuova operazione</IconButton>
       </header>
 
-      <div className="operationFilters panel">
-        <Field label="Ordine">
-          <input value={filters.q} onChange={(event) => setFilters({ ...filters, q: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter') onSearchOrders(); }} placeholder="ID, riferimento o cliente" />
-        </Field>
-        <Field label="Stato">
-          <select value={filters.orderState} onChange={(event) => setFilters({ ...filters, orderState: event.target.value })}>
-            <option value="">Nessun filtro di stato</option>
-            {orderStates.map((state) => <option key={state.id} value={state.id}>{state.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Da">
-          <input type="date" value={filters.dateFrom} onChange={(event) => setFilters({ ...filters, dateFrom: event.target.value })} />
-        </Field>
-        <Field label="A">
-          <input type="date" value={filters.dateTo} onChange={(event) => setFilters({ ...filters, dateTo: event.target.value })} />
-        </Field>
-        <Field label="Limite">
-          <select value={filters.limit} onChange={(event) => setFilters({ ...filters, limit: event.target.value })}>
-            {['20', '50', '100', '250', '500', '1000'].map((value) => <option key={value} value={value}>Primi {value}</option>)}
-          </select>
-        </Field>
-        <IconButton icon={Search} busy={busy === 'orders'} onClick={() => onSearchOrders(filters)} variant="primary">Cerca</IconButton>
-      </div>
+      {activePanel === 'orders' ? (
+        <section className="panel orderSearchPanel" aria-label="Ricerca ordini">
+          {orderSearchPanel}
+        </section>
+      ) : (
+        <details className="panel orderSearchDisclosure">
+          <summary>
+            <Search className="icon" aria-hidden="true" />
+            <span>
+              <strong>Cerca o aggiungi altri ordini</strong>
+              <small>La ricerca resta disponibile senza perdere la selezione corrente.</small>
+            </span>
+            <ChevronRight className="icon disclosureChevron" aria-hidden="true" />
+          </summary>
+          {orderSearchPanel}
+        </details>
+      )}
 
-      <div className="consoleGrid">
-        <section className="panel orderQueue">
+      {selectedOrders.size && activePanel !== 'orders' ? (
+        <nav className="operationContextBar panel" aria-label="Contesto dell’operazione">
+          <div className="operationContextSummary">
+            <span>Contesto operazione</span>
+            <strong>
+              Ordini {visibleOrderIds.join(', ')}
+              {hiddenOrderCount ? ` +${hiddenOrderCount}` : ''}
+            </strong>
+          </div>
+          <div className="operationContextActions">
+            <button
+              type="button"
+              className={cx('contextAction', activePanel === 'orders' && 'current')}
+              onClick={() => {
+                setOrdersConfirmed(false);
+                setActivePanel('orders');
+              }}
+              aria-current={activePanel === 'orders' ? 'step' : undefined}
+            >
+              <ShoppingCart className="icon" aria-hidden="true" />
+              <span>Ordini</span>
+              <strong>{selectedOrders.size}</strong>
+            </button>
+            <button
+              type="button"
+              className={cx('contextAction', activePanel === 'rows' && 'current')}
+              onClick={() => setActivePanel('rows')}
+              aria-current={activePanel === 'rows' ? 'step' : undefined}
+            >
+              <ClipboardCheck className="icon" aria-hidden="true" />
+              <span>Articoli</span>
+              <strong>{selectedRows.size}/{currentRows.length}</strong>
+            </button>
+            <button
+              type="button"
+              className={cx('contextAction', activePanel === 'action' && 'current')}
+              onClick={() => setActivePanel('action')}
+              disabled={!selectedRows.size}
+              aria-current={activePanel === 'action' ? 'step' : undefined}
+            >
+              <PackageSearch className="icon" aria-hidden="true" />
+              <span>Sostitutivo</span>
+              <strong>{selectedProduct?.id || 'Da scegliere'}</strong>
+            </button>
+          </div>
+        </nav>
+      ) : null}
+
+      <div className={cx('consoleGrid progressiveConsoleGrid', `is-${activePanel}`)}>
+        {activePanel === 'orders' ? <section className="panel orderQueue">
           <PanelHeader
             title={`Coda ordini (${orders.length})`}
             subtitle={selectedOrders.size ? formatSelectedOrders(selectedOrders.size) : 'Nessun ordine selezionato'}
@@ -1455,7 +1595,7 @@ function OrdersWorkbench(props) {
               const products = order.products || [];
               return (
                 <label key={order.id} className={cx('orderCard', selectedOrders.has(String(order.id)) && 'selected')}>
-                  <input type="checkbox" checked={selectedOrders.has(String(order.id))} onChange={(event) => onToggleOrder(order, event.target.checked)} aria-label={`Seleziona ordine ${order.id}`} />
+                  <input type="checkbox" checked={selectedOrders.has(String(order.id))} onChange={(event) => toggleOrderFromQueue(order, event.target.checked)} aria-label={`Seleziona ordine ${order.id}`} />
                   <span className="orderCardBody">
                     <span className="orderCardTop">
                       <strong>{order.id}</strong>
@@ -1464,18 +1604,15 @@ function OrdersWorkbench(props) {
                     <span className="orderCardMeta">{order.reference} · {shortDate(order.dateAdd)}</span>
                     <span className="orderCardCustomer">{order.customerName || 'Cliente non disponibile'}</span>
                     <span className="orderCardProducts">
-                      {products.slice(0, 2).map((product) => (
+                      {products.slice(0, 1).map((product) => (
                         <span key={product.id}>
                           <Badge tone="warning">{product.productQuantity}x</Badge>
                           <span className="orderCardProductInfo">
                             <span>{product.productName}</span>
-                            <small>
-                              ID prodotto {product.productId || '-'} · Rif. {product.productReference || '-'}
-                            </small>
                           </span>
                         </span>
                       ))}
-                      {products.length > 2 ? <small>+{products.length - 2} altri articoli</small> : null}
+                      {products.length > 1 ? <small>+{products.length - 1} {products.length === 2 ? 'altro prodotto' : 'altri prodotti'}</small> : null}
                     </span>
                   </span>
                 </label>
@@ -1491,18 +1628,18 @@ function OrdersWorkbench(props) {
               />
             ) : null}
           </div>
-        </section>
+        </section> : null}
 
-        <section className="panel orderDetail">
+        {activePanel === 'rows' ? <section className="panel orderDetail">
           <PanelHeader
             title={selectedOrders.size
               ? `${selectedOrders.size} ordini in lavorazione`
-              : loadingOrderRows ? 'Caricamento righe ordine' : 'Dettaglio righe'}
+              : loadingOrderRows ? 'Caricamento articoli' : 'Articoli dell’ordine'}
             subtitle={selectedOrders.size
-              ? `${currentRows.length} righe disponibili · ${selectedRows.size} selezionate`
+              ? `${currentRows.length} articoli disponibili · ${selectedRows.size} selezionati`
               : loadingOrderRows
                 ? 'Recupero i prodotti dell’ordine selezionato.'
-                : 'Seleziona un ordine dalla coda per vedere le righe prodotto.'}
+                : 'Seleziona un ordine dalla coda per vedere i suoi articoli.'}
             action={<IconButton icon={ClipboardCheck} disabled={!selectedRowObjects.length} onClick={onSelectSame} variant="ghost">Usa prodotto attuale</IconButton>}
           />
           {selectedOrders.size ? (
@@ -1525,8 +1662,8 @@ function OrdersWorkbench(props) {
                         <strong>Ordine {order.id}</strong>
                         <small>
                           {selectedCount
-                            ? `${selectedCount} ${selectedCount === 1 ? 'riga selezionata' : 'righe selezionate'}`
-                            : 'Nessuna riga selezionata'}
+                            ? `${selectedCount} ${selectedCount === 1 ? 'articolo selezionato' : 'articoli selezionati'}`
+                            : 'Nessun articolo selezionato'}
                         </small>
                       </div>
                       <button
@@ -1554,15 +1691,15 @@ function OrdersWorkbench(props) {
             <div className="emptyState emptyStateLarge">
               <ShoppingCart className="titleIcon" />
               <strong>Nessun ordine selezionato</strong>
-              <span>La coda a sinistra è il punto di partenza. Dopo la selezione, qui compariranno solo le righe modificabili.</span>
+              <span>La coda a sinistra è il punto di partenza. Dopo la selezione, qui compariranno gli articoli modificabili.</span>
             </div>
           )}
-        </section>
+        </section> : null}
 
-        <aside className={cx('panel actionDrawer', selectedRows.size && 'is-open')}>
+        {activePanel === 'action' ? <aside className={cx('panel actionDrawer', selectedRows.size && 'is-open')}>
           <PanelHeader
-            title="Azione"
-            subtitle={selectedRows.size ? 'Scegli prodotto, verifica e applica.' : 'Si attiva dopo la selezione delle righe.'}
+            title="Scegli il sostitutivo"
+            subtitle={selectedRows.size ? 'Confronta l’articolo originale con il nuovo prodotto.' : 'Si attiva dopo la selezione degli articoli.'}
             action={unassociatedRows.length ? (
               <div className="canonicalNoticePopover">
                 <button
@@ -1572,7 +1709,10 @@ function OrdersWorkbench(props) {
                   aria-haspopup="dialog"
                 >
                   <AlertTriangle className="icon" aria-hidden="true" />
-                  <span>{unassociatedProductIds.length}</span>
+                  <span>
+                    {unassociatedProductIds.length}{' '}
+                    {unassociatedProductIds.length === 1 ? 'associazione mancante' : 'associazioni mancanti'}
+                  </span>
                 </button>
                 <section
                   className="canonicalNoticeContent"
@@ -1605,6 +1745,12 @@ function OrdersWorkbench(props) {
           />
           {selectedRows.size ? (
             <>
+              {showProductPicker ? (
+                <SelectedSourceSummary
+                  selectedRows={selectedRowObjects}
+                  onChangeRows={() => setActivePanel('rows')}
+                />
+              ) : null}
               {canonicalSuggestions.length && showProductPicker ? (
                 <section className="canonicalSuggestions" aria-labelledby="canonicalSuggestionsTitle">
                   <header className="canonicalSuggestionsHeader">
@@ -1645,7 +1791,7 @@ function OrdersWorkbench(props) {
                           {' · '}
                           {suggestion.matchedRowCount}
                           {' '}
-                          {suggestion.matchedRowCount === 1 ? 'riga coinvolta' : 'righe coinvolte'}
+                          {suggestion.matchedRowCount === 1 ? 'articolo coinvolto' : 'articoli coinvolti'}
                         </span>
                         <IconButton
                           type="button"
@@ -1680,24 +1826,20 @@ function OrdersWorkbench(props) {
                 </section>
               ) : null}
               {selectedProduct && !showProductPicker ? (
-                <section className="selectedProductSummary" aria-label="Prodotto sostitutivo selezionato">
-                  <span className="selectedProductSummaryIcon">
-                    <Check className="icon" aria-hidden="true" />
-                  </span>
-                  <div>
-                    <span>Prodotto sostitutivo</span>
-                    <strong>{selectedProduct.id} · {selectedProduct.name}</strong>
-                    <small>{selectedProduct.reference || 'Senza riferimento'} · {selectedProduct.active === '1' ? 'Attivo' : 'Non attivo'}</small>
-                  </div>
-                  <IconButton type="button" icon={Pencil} variant="ghost" onClick={() => setProductPickerOpen(true)}>
-                    Cambia
-                  </IconButton>
-                </section>
+                <ReviewSelectionSummary
+                  selectedRows={selectedRowObjects}
+                  selectedProduct={selectedProduct}
+                  onChangeProduct={() => setProductPickerOpen(true)}
+                />
               ) : (
                 <>
-                  <div className="commandSearch">
-                    <input value={productQuery} onChange={(event) => onProductQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') onSearchProducts(); }} placeholder="Cerca per nome, riferimento o ID" />
+                  <div className="productSearchField">
+                    <label htmlFor="replacementProductSearch">Cerca prodotto sostitutivo</label>
+                    <div className="commandSearch">
+                    <input id="replacementProductSearch" value={productQuery} onChange={(event) => onProductQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') onSearchProducts(); }} placeholder="Nome, riferimento o ID" />
                     <IconButton icon={PackageSearch} busy={busy === 'products'} onClick={() => onSearchProducts()}>Cerca</IconButton>
+                    </div>
+                    <small>I risultati rapidi compaiono mentre scrivi; Cerca interroga anche PrestaShop.</small>
                   </div>
                   {templates.filter(t => !products.some(p => String(p.id) === String(t.id))).length ? (
                     <div className="suggestions">
@@ -1735,7 +1877,7 @@ function OrdersWorkbench(props) {
           ) : (
             <div className="drawerHint">
               <ChevronRight className="titleIcon" />
-              <strong>Prima scegli le righe</strong>
+              <strong>Prima scegli gli articoli</strong>
               <span>Il prodotto sostitutivo e la revisione vengono mostrati solo quando l’operazione ha un contesto.</span>
             </div>
           )}
@@ -1760,8 +1902,28 @@ function OrdersWorkbench(props) {
               onConfirmText={onConfirmText}
             />
           ) : null}
-        </aside>
+        </aside> : null}
       </div>
+
+      {activePanel === 'orders' && selectedOrders.size ? (
+        <section className="orderSelectionDock" aria-label="Ordini selezionati">
+          <div>
+            <ShoppingCart className="icon" aria-hidden="true" />
+            <span>
+              <strong>{formatSelectedOrders(selectedOrders.size)}</strong>
+              <small>Puoi aggiungere altri ordini oppure scegliere gli articoli da modificare.</small>
+            </span>
+          </div>
+          <div className="orderSelectionDockActions">
+            <IconButton type="button" icon={X} variant="ghost" onClick={onClear}>
+              Annulla selezione
+            </IconButton>
+            <IconButton type="button" icon={ArrowRight} variant="primary" onClick={continueToRows}>
+              Scegli gli articoli
+            </IconButton>
+          </div>
+        </section>
+      ) : null}
     </section>
   );
 }
@@ -1775,7 +1937,7 @@ export function OrderLinesList({ rows, selectedRows, loading, onToggleRow }) {
             type="checkbox"
             checked={selectedRows.has(String(row.id))}
             onChange={(event) => onToggleRow(row.id, event.target.checked)}
-            aria-label={`Seleziona riga ${row.id} dell'ordine ${order.id}: ${row.productName}`}
+            aria-label={`Seleziona articolo ${row.productName} dell'ordine ${order.id}`}
           />
           <span className="lineMain">
             <span className="lineTitle">{row.productName}</span>
@@ -1797,7 +1959,7 @@ export function OrderLinesList({ rows, selectedRows, loading, onToggleRow }) {
         </label>
       ))}
       {loading ? (
-        <div className="skeletonGroup" role="status" aria-label="Caricamento righe ordine">
+        <div className="skeletonGroup" role="status" aria-label="Caricamento articoli dell’ordine">
           <SkeletonCards count={rows.length ? 2 : 4} />
         </div>
       ) : null}
@@ -1952,46 +2114,27 @@ export function ReviewPanel(props) {
 
   return (
     <section className="reviewPanel">
-      <div className="reviewStats">
-        <div><span>Righe</span><strong>{selectedRows.length}</strong></div>
-        <div><span>Prodotto</span><strong>{selectedProduct ? selectedProduct.id : '-'}</strong></div>
-        <div>
-          <span>Verifica</span>
-          <strong className={readyToConfirm ? 'okText' : ''}>
-            {!verificationRequired ? 'Facoltativa' : simulationOk ? 'OK' : 'Da fare'}
-          </strong>
-        </div>
-      </div>
-
       {!selectedRows.length || !selectedProduct ? (
-        <div className="alert"><ChevronRight className="icon" />Seleziona almeno una riga e un prodotto sostitutivo.</div>
-      ) : !previewRows.length ? (
-        <section className="reviewAction" aria-labelledby="previewActionTitle">
-          <header>
-            <span className="reviewActionIndex" aria-hidden="true">1</span>
-            <div>
-              <h3 id="previewActionTitle">Confronto in sola lettura</h3>
-              <p>Mostra prodotto attuale, sostitutivo, quantità e prezzo. Non invia modifiche a PrestaShop.</p>
-            </div>
-          </header>
-          <IconButton icon={ClipboardCheck} busy={busy === 'preview'} onClick={onPreview} variant="primary">
-            Confronta prodotti (anteprima)
-          </IconButton>
-        </section>
-      ) : (
+        <div className="alert">
+          <ChevronRight className="icon" />
+          {selectedRows.length
+            ? 'Scegli un prodotto sostitutivo per continuare.'
+            : 'Seleziona almeno un articolo da modificare.'}
+        </div>
+      ) : previewRows.length ? (
         <section className="reviewStepStatus reviewStepStatusComplete" aria-label="Confronto completato">
           <span className="reviewActionIndex"><Check className="icon" aria-hidden="true" /></span>
           <div>
             <strong>Confronto completato</strong>
-            <small>{previewRows.length} {previewRows.length === 1 ? 'riga controllata' : 'righe controllate'}</small>
+            <small>{previewRows.length} {previewRows.length === 1 ? 'articolo controllato' : 'articoli controllati'}</small>
           </div>
           <IconButton icon={RefreshCw} busy={busy === 'preview'} onClick={onPreview} variant="ghost">
             Aggiorna
           </IconButton>
         </section>
-      )}
+      ) : null}
 
-      {previewRows.length ? (
+      {previewRows.length && !readyToConfirm ? (
         <div className="previewList">
           {previewRows.map((item) => (
             <article key={item.orderDetailId} className="previewItem">
@@ -2013,16 +2156,13 @@ export function ReviewPanel(props) {
             <span className="reviewActionIndex" aria-hidden="true">2</span>
             <div>
               <h3 id="verificationActionTitle">Verifica senza modificare</h3>
-              <p>Controlla che la sostituzione possa essere eseguita senza modificare ordini o righe su PrestaShop.</p>
+              <p>Controlla che la sostituzione possa essere eseguita senza modificare ordini o articoli su PrestaShop.</p>
             </div>
           </header>
           <div className="alert alert-warning">
             <AlertTriangle className="icon" aria-hidden="true" />
             Verifica ancora da eseguire: l’applicazione reale resta bloccata.
           </div>
-          <IconButton icon={PlayCircle} busy={busy === 'simulate'} onClick={onSimulate} variant="primary">
-            Controlla senza applicare modifiche
-          </IconButton>
         </section>
       ) : null}
 
@@ -2049,6 +2189,65 @@ export function ReviewPanel(props) {
         </div>
       ) : null}
 
+      {selectedRows.length && selectedProduct && !previewRows.length ? (
+        <WorkflowActionDock
+          title="Confronto in sola lettura"
+          detail="Mostra quantità e importi mantenuti. Non modifica PrestaShop."
+        >
+          <IconButton icon={ClipboardCheck} busy={busy === 'preview'} onClick={onPreview} variant="primary">
+            Mostra confronto
+          </IconButton>
+        </WorkflowActionDock>
+      ) : null}
+
+      {previewRows.length && verificationRequired && !simulationOk ? (
+        <WorkflowActionDock
+          title="Verifica richiesta"
+          detail="Controlla la sostituzione prima di abilitare la modifica reale."
+        >
+          <IconButton icon={PlayCircle} busy={busy === 'simulate'} onClick={onSimulate} variant="primary">
+            Esegui verifica
+          </IconButton>
+        </WorkflowActionDock>
+      ) : null}
+
+      {readyToConfirm && previewRows.length ? (
+        <section className="confirmationChangeSummary" aria-labelledby="confirmationChangeTitle">
+          <header>
+            <div>
+              <h3 id="confirmationChangeTitle">Cosa verrà modificato</h3>
+              <p>
+                Controlla un’ultima volta il passaggio dal prodotto attuale al sostitutivo.
+                Quantità e importi restano invariati.
+              </p>
+            </div>
+            <span className="confirmationReadyStatus">
+              <ShieldCheck className="icon" aria-hidden="true" />
+              Pronto
+            </span>
+          </header>
+          <div className="confirmationChangeList">
+            {previewRows.slice(0, 3).map((item) => (
+              <ConfirmationChangeRow key={item.orderDetailId} item={item} />
+            ))}
+          </div>
+          {previewRows.length > 3 ? (
+            <details className="confirmationMoreChanges">
+              <summary>
+                Mostra le altre {previewRows.length - 3}{' '}
+                {previewRows.length - 3 === 1 ? 'articolo' : 'articoli'}
+                <ChevronRight className="icon" aria-hidden="true" />
+              </summary>
+              <div className="confirmationChangeList">
+                {previewRows.slice(3).map((item) => (
+                  <ConfirmationChangeRow key={item.orderDetailId} item={item} />
+                ))}
+              </div>
+            </details>
+          ) : null}
+        </section>
+      ) : null}
+
       {readyToConfirm ? (
         <section className="reviewAction dangerZone" aria-labelledby="realActionTitle">
           <header>
@@ -2056,7 +2255,7 @@ export function ReviewPanel(props) {
             <div>
               <h3 id="realActionTitle">Applicazione reale</h3>
               <p>
-                Questa fase scrive direttamente sulle righe ordine.
+                Questa fase modifica direttamente gli articoli degli ordini.
                 Procedi soltanto dopo aver controllato il confronto
                 {verificationRequired ? ' e completato la verifica.' : '.'}
               </p>
@@ -2075,7 +2274,7 @@ export function ReviewPanel(props) {
                 <span id="confirmRiskDescription">
                   <strong id="confirmRiskTitle">
                     Stai per modificare {selectedRows.length}{' '}
-                    {selectedRows.length === 1 ? 'riga ordine' : 'righe ordine'}.
+                    {selectedRows.length === 1 ? 'articolo dell’ordine' : 'articoli degli ordini'}.
                   </strong>{' '}
                   La scrittura avviene tramite Webservice PrestaShop. Prima di ogni modifica viene creato
                   un backup JSON, ma il ripristino non è automatico e deve essere eseguito manualmente.
@@ -2123,6 +2322,146 @@ export function ReviewPanel(props) {
   );
 }
 
+function SelectedSourceSummary({ selectedRows, onChangeRows }) {
+  const [primaryRow, ...remainingRows] = selectedRows;
+  if (!primaryRow) return null;
+
+  return (
+    <section className="sourceSelectionSummary" aria-labelledby="sourceSelectionTitle">
+      <header>
+        <span className="sourceSelectionIcon">
+          <ClipboardCheck className="icon" aria-hidden="true" />
+        </span>
+        <div>
+          <span className="eyebrow">Stai modificando</span>
+          <strong id="sourceSelectionTitle">
+            {selectedRows.length === 1 ? '1 articolo selezionato' : `${selectedRows.length} articoli selezionati`}
+          </strong>
+        </div>
+        <IconButton type="button" icon={Pencil} variant="ghost" onClick={onChangeRows}>
+          Cambia
+        </IconButton>
+      </header>
+      <SourceSelectionRow row={primaryRow} />
+      {remainingRows.length ? (
+        <details className="sourceSelectionMore">
+          <summary>
+            Mostra {remainingRows.length === 1 ? 'l’altro articolo' : `gli altri ${remainingRows.length} articoli`}
+            <ChevronRight className="icon" aria-hidden="true" />
+          </summary>
+          <div>
+            {remainingRows.map((row) => <SourceSelectionRow key={row.id} row={row} />)}
+          </div>
+        </details>
+      ) : null}
+    </section>
+  );
+}
+
+function SourceSelectionRow({ row }) {
+  return (
+    <div className="sourceSelectionRow">
+      <div>
+        <strong>{row.productId || '-'} · {row.productName}</strong>
+        <small>
+          Ordine {row.order?.id || '-'} · Rif. {row.productReference || '-'}
+        </small>
+      </div>
+      <Badge tone="warning">{row.productQuantity || 0}x</Badge>
+    </div>
+  );
+}
+
+function ReviewSelectionSummary({ selectedRows, selectedProduct, onChangeProduct }) {
+  const visibleRows = selectedRows.slice(0, 3);
+  const remainingRows = Math.max(0, selectedRows.length - visibleRows.length);
+
+  return (
+    <section className="reviewSelectionSummary" aria-labelledby="reviewSelectionTitle">
+      <header>
+        <div>
+          <h3 id="reviewSelectionTitle">Prodotti da confrontare</h3>
+          <p>
+            {selectedRows.length} {selectedRows.length === 1 ? 'articolo selezionato' : 'articoli selezionati'}.
+            Controlla il passaggio prima di generare l’anteprima.
+          </p>
+        </div>
+        <IconButton type="button" icon={Pencil} variant="ghost" onClick={onChangeProduct}>
+          Cambia sostitutivo
+        </IconButton>
+      </header>
+      <div className="reviewSelectionList">
+        {visibleRows.map((row) => (
+          <article key={row.id} className="reviewSelectionRow">
+            <div className="reviewSelectionProduct">
+              <span>Prodotto nell’ordine</span>
+              <strong>{row.productId || '-'} · {row.productName}</strong>
+              <small>
+                Ordine {row.order?.id || '-'} · Riga {row.id} · Rif. {row.productReference || '-'}
+              </small>
+            </div>
+            <span className="reviewSelectionArrow">
+              <ArrowRight className="icon" aria-hidden="true" />
+              <span className="srOnly">verrà confrontato con</span>
+            </span>
+            <div className="reviewSelectionProduct reviewSelectionTarget">
+              <span>Prodotto sostitutivo</span>
+              <strong>{selectedProduct.id} · {selectedProduct.name}</strong>
+              <small>
+                Rif. {selectedProduct.reference || '-'} · {selectedProduct.active === '1' ? 'Attivo' : 'Non attivo'}
+              </small>
+            </div>
+          </article>
+        ))}
+      </div>
+      {remainingRows ? (
+        <p className="reviewSelectionMore">
+          +{remainingRows} {remainingRows === 1 ? 'altro articolo coinvolto' : 'altri articoli coinvolti'}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function ConfirmationChangeRow({ item }) {
+  return (
+    <article className="confirmationChangeRow">
+      <div className="confirmationChangeMeta">
+        <strong>Ordine {item.orderId}</strong>
+        <span>Riga {item.orderDetailId} · Quantità {item.productQuantity} · {money(item.totalPriceTaxIncl)}</span>
+      </div>
+      <div className="confirmationProductDelta">
+        <div>
+          <span>Prodotto attuale</span>
+          <strong>{item.oldProductId || '-'} · {item.oldProductName}</strong>
+          <small>Rif. {item.oldProductReference || '-'}</small>
+        </div>
+        <span className="confirmationDeltaArrow">
+          <ArrowRight className="icon" aria-hidden="true" />
+          <span className="srOnly">verrà sostituito con</span>
+        </span>
+        <div className="confirmationProductTarget">
+          <span>Nuovo prodotto</span>
+          <strong>{item.newProductId || '-'} · {item.newProductName}</strong>
+          <small>Rif. {item.newProductReference || '-'}</small>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function WorkflowActionDock({ title, detail, children }) {
+  return (
+    <section className="workflowActionDock" aria-label="Prossima azione">
+      <div>
+        <strong>{title}</strong>
+        <span>{detail}</span>
+      </div>
+      {children}
+    </section>
+  );
+}
+
 export function SettingsPage({
   settings,
   orderStates,
@@ -2149,12 +2488,14 @@ export function SettingsPage({
   const [integrationBusy, setIntegrationBusy] = useState('');
   const [activeSettingsSection, setActiveSettingsSection] = useState('connection');
   const [settingsFormError, setSettingsFormError] = useState('');
+  const [settingsDirty, setSettingsDirty] = useState(false);
   const templateFileRef = useRef(null);
   const loadIntegrationTokensRef = useRef(onLoadIntegrationTokens);
   loadIntegrationTokensRef.current = onLoadIntegrationTokens;
 
   useEffect(() => {
     setReplaceApiKey(!settings.apiKeyConfigured);
+    setSettingsDirty(false);
   }, [settings.apiKeyConfigured, settings.apiKeyHint]);
 
   useEffect(() => {
@@ -2223,12 +2564,12 @@ export function SettingsPage({
   }
 
   const settingsNavigation = [
-    { id: 'connection', label: 'Connessione', icon: Database },
-    { id: 'orders', label: 'Ordini sincronizzati', icon: ShoppingCart },
-    { id: 'workflow', label: 'Procedura di modifica', icon: ClipboardCheck },
-    { id: 'catalog', label: 'Catalogo rapido', icon: PackageSearch },
-    { id: 'security', label: 'Sicurezza', icon: ShieldCheck },
-    { id: 'browser', label: 'Browser e userscript', icon: KeyRound },
+    { id: 'connection', label: 'Connessione', description: 'URL e credenziali', icon: Database },
+    { id: 'orders', label: 'Ordini sincronizzati', description: 'Stati e aggiornamenti', icon: ShoppingCart },
+    { id: 'workflow', label: 'Procedura di modifica', description: 'Verifica e conferma', icon: ClipboardCheck },
+    { id: 'catalog', label: 'Catalogo rapido', description: 'CSV e suggerimenti', icon: PackageSearch },
+    { id: 'security', label: 'Sicurezza', description: 'Accesso alla console', icon: ShieldCheck },
+    { id: 'browser', label: 'Browser e userscript', description: 'Estensioni e token', icon: KeyRound },
   ];
 
   function activateSettingsSection(sectionId, { scroll = false } = {}) {
@@ -2259,7 +2600,7 @@ export function SettingsPage({
     document.getElementById(`settings-tab-${nextSection.id}`)?.focus();
   }
 
-  function handleSettingsSubmit(event) {
+  async function handleSettingsSubmit(event) {
     const form = event.currentTarget;
     const formData = new FormData(form);
     if (!settings.apiKeyConfigured && !String(formData.get('apiKey') || '').trim()) {
@@ -2270,14 +2611,22 @@ export function SettingsPage({
       return;
     }
     setSettingsFormError('');
-    onSave(event);
+    try {
+      await onSave(event);
+      setSettingsDirty(false);
+    } catch {
+      // Lo stato globale mostra già l'errore; mantieni visibile l'indicatore di modifiche non salvate.
+    }
+  }
+
+  function handleSettingsChange(event) {
+    if (event.target?.name) setSettingsDirty(true);
   }
 
   return (
-    <form className="settingsPage" onSubmit={handleSettingsSubmit} noValidate>
+    <form className="settingsPage" onSubmit={handleSettingsSubmit} onChange={handleSettingsChange} noValidate>
       <header className="settingsHero panel">
         <div className="settingsHeroCopy">
-          <span className="eyebrow">Configurazione</span>
           <h2>Panoramica configurazione</h2>
           <p>Connessioni, ordini e sicurezza organizzati per area. Le modifiche diventano attive solo dopo il salvataggio.</p>
         </div>
@@ -2316,8 +2665,12 @@ export function SettingsPage({
                 onClick={() => activateSettingsSection(section.id, { scroll: true })}
                 onKeyDown={(event) => handleSettingsTabKeyDown(event, index)}
               >
-                <SectionIcon className="icon" aria-hidden="true" />
-                <span>{section.label}</span>
+                <span className="settingsIndexIcon"><SectionIcon className="icon" aria-hidden="true" /></span>
+                <span className="settingsIndexCopy">
+                  <strong>{section.label}</strong>
+                  <small>{section.description}</small>
+                </span>
+                <ChevronRight className="settingsIndexChevron" aria-hidden="true" />
               </button>
             );
           })}
@@ -2328,7 +2681,6 @@ export function SettingsPage({
             <header className="settingsSectionHeader">
               <span className="settingsSectionIcon"><Database aria-hidden="true" /></span>
               <div>
-                <span className="eyebrow">01 · Collegamento</span>
                 <h2>Connessione PrestaShop</h2>
                 <p>Credenziali Webservice usate per ordini, prodotti e stati.</p>
               </div>
@@ -2373,7 +2725,6 @@ export function SettingsPage({
             <header className="settingsSectionHeader">
               <span className="settingsSectionIcon"><ShoppingCart aria-hidden="true" /></span>
               <div>
-                <span className="eyebrow">02 · Ordini</span>
                 <h2>Ricerca e sincronizzazione</h2>
                 <p>Definisci quali ordini mantenere disponibili e con quale frequenza aggiornarli.</p>
               </div>
@@ -2442,7 +2793,6 @@ export function SettingsPage({
             <header className="settingsSectionHeader">
               <span className="settingsSectionIcon"><ClipboardCheck aria-hidden="true" /></span>
               <div>
-                <span className="eyebrow">03 · Controlli</span>
                 <h2>Procedura di modifica</h2>
                 <p>Scegli quali controlli richiedere prima di scrivere realmente su PrestaShop.</p>
               </div>
@@ -2463,7 +2813,6 @@ export function SettingsPage({
             <header className="settingsSectionHeader">
               <span className="settingsSectionIcon"><PackageSearch aria-hidden="true" /></span>
               <div>
-                <span className="eyebrow">04 · Prodotti</span>
                 <h2>Catalogo risultati rapidi</h2>
                 <p>Gestisci i suggerimenti mostrati durante la ricerca del prodotto sostitutivo.</p>
               </div>
@@ -2519,7 +2868,6 @@ export function SettingsPage({
             <header className="settingsSectionHeader">
               <span className="settingsSectionIcon"><ShieldCheck aria-hidden="true" /></span>
               <div>
-                <span className="eyebrow">05 · Accesso</span>
                 <h2>Sicurezza locale</h2>
                 <p>Protegge la console sul computer o sulla rete dove viene eseguita.</p>
               </div>
@@ -2543,7 +2891,6 @@ export function SettingsPage({
             <header className="settingsSectionHeader">
               <span className="settingsSectionIcon"><KeyRound aria-hidden="true" /></span>
               <div>
-                <span className="eyebrow">06 · Integrazioni</span>
                 <h2>Browser e userscript</h2>
                 <p>Autorizza i client senza condividere password o API key PrestaShop.</p>
               </div>
@@ -2593,9 +2940,14 @@ export function SettingsPage({
           </section>
         </div>
       </div>
-      <div className="stickyActions">
-        <span>Salva per applicare le modifiche a tutte le aree.</span>
-        <IconButton type="submit" icon={Check} busy={busy === 'settings'} variant="primary">Salva impostazioni</IconButton>
+      <div className={cx('stickyActions', settingsDirty && 'hasChanges')}>
+        <span className="settingsSaveState" role="status" aria-live="polite">
+          <span className="settingsSaveDot" aria-hidden="true" />
+          {settingsDirty ? 'Modifiche non ancora salvate' : 'Tutte le impostazioni sono aggiornate'}
+        </span>
+        <IconButton type="submit" icon={Check} busy={busy === 'settings'} disabled={!settingsDirty || busy === 'settings'} variant="primary">
+          Salva modifiche
+        </IconButton>
       </div>
     </form>
   );
@@ -2833,7 +3185,6 @@ export function CanonicalGroupsPanel({
     <section className="canonicalManager" aria-labelledby="canonicalManagerTitle">
       <div className="canonicalManagerHeader">
         <div>
-          <span className="eyebrow">Associazione prodotti</span>
           <h3 id="canonicalManagerTitle">Gruppi di prodotti equivalenti</h3>
           <p>Collega varianti o vecchi ID a un unico prodotto principale.</p>
         </div>
@@ -2956,7 +3307,7 @@ export function ProductTemplatesPage({
   status,
   busy,
   error,
-  canonicalGroups,
+  canonicalGroups = [],
   canonicalError,
   onSearch,
   onClear,
@@ -2971,6 +3322,19 @@ export function ProductTemplatesPage({
   const [editor, setEditor] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [actionError, setActionError] = useState('');
+  const [catalogView, setCatalogView] = useState('products');
+  const lastRequestedQueryRef = useRef(query);
+  const catalogSearchRef = useRef(onSearch);
+  catalogSearchRef.current = onSearch;
+
+  useEffect(() => {
+    if (catalogView !== 'products' || query === lastRequestedQueryRef.current) return undefined;
+    const timer = setTimeout(() => {
+      lastRequestedQueryRef.current = query;
+      catalogSearchRef.current(query);
+    }, 320);
+    return () => clearTimeout(timer);
+  }, [catalogView, query]);
 
   function openCreate() {
     setDeleteTarget(null);
@@ -3010,20 +3374,48 @@ export function ProductTemplatesPage({
     <section className="panel productTemplatesPage">
       <PanelHeader
         title="Catalogo risultati rapidi"
-        subtitle={`${status?.count || pagination.totalItems || 0} prodotti disponibili in templates_export.csv.`}
-        action={<IconButton type="button" icon={Plus} onClick={openCreate} variant="primary">Aggiungi prodotto</IconButton>}
+        subtitle="Gestisci i prodotti suggeriti e le relative associazioni."
+        action={catalogView === 'products'
+          ? <IconButton type="button" icon={Plus} onClick={openCreate} variant="primary">Aggiungi prodotto</IconButton>
+          : null}
       />
 
-      <CanonicalGroupsPanel
-        groups={canonicalGroups}
-        busy={busy}
-        error={canonicalError}
-        onSave={onSaveCanonicalGroup}
-        onDelete={onDeleteCanonicalGroup}
-        onSuggestProducts={onSuggestCatalogProducts}
-      />
+      <div className="catalogOverview" aria-label="Riepilogo catalogo">
+        <div><PackageSearch className="icon" aria-hidden="true" /><span><small>Prodotti rapidi</small><strong>{status?.count || pagination.totalItems || 0}</strong></span></div>
+        <div><ClipboardCheck className="icon" aria-hidden="true" /><span><small>Associazioni</small><strong>{canonicalGroups.length}</strong></span></div>
+        <div><FileSpreadsheet className="icon" aria-hidden="true" /><span><small>File CSV</small><strong>{status?.updatedAt ? `Aggiornato ${shortDate(status.updatedAt)}` : 'Da verificare'}</strong></span></div>
+      </div>
 
-      <form className="templateCatalogToolbar" onSubmit={(event) => { event.preventDefault(); onSearch(); }}>
+      <nav className="catalogViewSwitch" aria-label="Sezioni del catalogo">
+        <button type="button" className={catalogView === 'products' ? 'active' : ''} aria-pressed={catalogView === 'products'} onClick={() => setCatalogView('products')}>
+          <PackageSearch className="icon" aria-hidden="true" />
+          Prodotti rapidi
+          <Badge tone={catalogView === 'products' ? 'accent' : 'neutral'}>{status?.count || pagination.totalItems || 0}</Badge>
+        </button>
+        <button type="button" className={catalogView === 'associations' ? 'active' : ''} aria-pressed={catalogView === 'associations'} onClick={() => setCatalogView('associations')}>
+          <ClipboardCheck className="icon" aria-hidden="true" />
+          Associazioni
+          <Badge tone={catalogView === 'associations' ? 'accent' : 'neutral'}>{canonicalGroups.length}</Badge>
+        </button>
+      </nav>
+
+      {catalogView === 'associations' ? (
+        <CanonicalGroupsPanel
+          groups={canonicalGroups}
+          busy={busy}
+          error={canonicalError}
+          onSave={onSaveCanonicalGroup}
+          onDelete={onDeleteCanonicalGroup}
+          onSuggestProducts={onSuggestCatalogProducts}
+        />
+      ) : null}
+
+      {catalogView === 'products' ? <>
+      <form className="templateCatalogToolbar" onSubmit={(event) => {
+        event.preventDefault();
+        lastRequestedQueryRef.current = query;
+        onSearch(query);
+      }}>
         <div className="templateCatalogSearch">
           <label htmlFor="template-catalog-search">Cerca nel catalogo</label>
           <div className="templateSearchControl">
@@ -3040,7 +3432,10 @@ export function ProductTemplatesPage({
               <button
                 className="templateSearchClear"
                 type="button"
-                onClick={onClear}
+                onClick={() => {
+                  lastRequestedQueryRef.current = '';
+                  onClear();
+                }}
                 aria-label="Azzera ricerca"
                 title="Azzera ricerca"
               >
@@ -3057,44 +3452,13 @@ export function ProductTemplatesPage({
       </form>
 
       {editor ? (
-        <form className="templateEditor" onSubmit={submitEditor}>
-          <header className="templateEditorHeader">
-            <span className="templateEditorIcon" aria-hidden="true">
-              {editor.mode === 'create' ? <Plus /> : <Pencil />}
-            </span>
-            <div>
-              <span className="eyebrow">{editor.mode === 'create' ? 'Nuovo prodotto' : 'Modifica prodotto'}</span>
-              <strong>{editor.mode === 'create' ? 'Aggiungi un risultato rapido' : `Prodotto ${editor.originalId}`}</strong>
-              <p>{editor.mode === 'create' ? 'Inserisci l’ID PrestaShop e il nome mostrato nei risultati.' : 'Aggiorna i dati utilizzati nella ricerca rapida.'}</p>
-            </div>
-          </header>
-          <div className="templateEditorFields">
-            <Field label="ID prodotto" hint="ID numerico presente in PrestaShop.">
-              <input
-                value={editor.id}
-                onChange={(event) => setEditor({ ...editor, id: event.target.value })}
-                inputMode="numeric"
-                pattern="[0-9]+"
-                placeholder="Es. 609287"
-                required
-              />
-            </Field>
-            <Field label="Nome visualizzato" hint="È il testo che apparirà nei risultati rapidi.">
-              <input
-                value={editor.name}
-                onChange={(event) => setEditor({ ...editor, name: event.target.value })}
-                placeholder="Nome completo del prodotto"
-                required
-              />
-            </Field>
-          </div>
-          <div className="templateEditorActions">
-            <IconButton type="submit" icon={Check} busy={busy === 'template-item-save'} variant="primary">
-              {editor.mode === 'create' ? 'Aggiungi' : 'Salva modifiche'}
-            </IconButton>
-            <IconButton type="button" icon={X} onClick={() => setEditor(null)} variant="ghost">Annulla</IconButton>
-          </div>
-        </form>
+        <TemplateEditorDrawer
+          editor={editor}
+          busy={busy === 'template-item-save'}
+          onChange={setEditor}
+          onSubmit={submitEditor}
+          onClose={() => setEditor(null)}
+        />
       ) : null}
 
       {actionError || error ? (
@@ -3200,7 +3564,68 @@ export function ProductTemplatesPage({
           </div>
         </nav>
       ) : null}
+      </> : null}
     </section>
+  );
+}
+
+function TemplateEditorDrawer({ editor, busy, onChange, onSubmit, onClose }) {
+  const dialogRef = useRef(null);
+  const idInputRef = useRef(null);
+  useDialogFocusTrap(dialogRef, idInputRef);
+
+  return (
+    <div className="templateEditorBackdrop">
+      <form
+        ref={dialogRef}
+        className="templateEditor templateEditorDrawer"
+        onSubmit={onSubmit}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="templateEditorTitle"
+        tabIndex={-1}
+      >
+        <header className="templateEditorHeader">
+          <span className="templateEditorIcon" aria-hidden="true">
+            {editor.mode === 'create' ? <Plus /> : <Pencil />}
+          </span>
+          <div>
+            <strong id="templateEditorTitle">{editor.mode === 'create' ? 'Aggiungi un risultato rapido' : `Prodotto ${editor.originalId}`}</strong>
+            <p>{editor.mode === 'create' ? 'Inserisci l’ID PrestaShop e il nome mostrato nei risultati.' : 'Aggiorna i dati utilizzati nella ricerca rapida.'}</p>
+          </div>
+          <button type="button" className="templateEditorClose" onClick={onClose} aria-label="Chiudi editor">
+            <X className="icon" aria-hidden="true" />
+          </button>
+        </header>
+        <div className="templateEditorFields">
+          <Field label="ID prodotto" hint="ID numerico presente in PrestaShop.">
+            <input
+              ref={idInputRef}
+              value={editor.id}
+              onChange={(event) => onChange({ ...editor, id: event.target.value })}
+              inputMode="numeric"
+              pattern="[0-9]+"
+              placeholder="Es. 609287"
+              required
+            />
+          </Field>
+          <Field label="Nome visualizzato" hint="È il testo che apparirà nei risultati rapidi.">
+            <input
+              value={editor.name}
+              onChange={(event) => onChange({ ...editor, name: event.target.value })}
+              placeholder="Nome completo del prodotto"
+              required
+            />
+          </Field>
+        </div>
+        <div className="templateEditorActions">
+          <IconButton type="button" icon={X} onClick={onClose} variant="ghost">Annulla</IconButton>
+          <IconButton type="submit" icon={Check} busy={busy} variant="primary">
+            {editor.mode === 'create' ? 'Aggiungi prodotto' : 'Salva modifiche'}
+          </IconButton>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -3238,39 +3663,87 @@ export function LogsPage({
     { length: Math.max(lastPage - firstPage + 1, 0) },
     (_, index) => firstPage + index,
   );
+  const groupedLogs = useMemo(() => {
+    const groups = new Map();
+    for (const entry of logs) {
+      const date = new Date(String(entry.at || '').replace(' ', 'T'));
+      const key = Number.isNaN(date.getTime())
+        ? 'unknown'
+        : `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+      if (!groups.has(key)) groups.set(key, { key, label: formatLogDay(entry.at), entries: [] });
+      groups.get(key).entries.push(entry);
+    }
+    return [...groups.values()];
+  }, [logs]);
 
   return (
     <section className="panel logsPage">
       <PanelHeader title="Registro modifiche" subtitle="Archivio permanente di verifiche, modifiche reali, errori e backup." action={<IconButton icon={RefreshCw} busy={busy === 'logs'} onClick={onRefresh}>Aggiorna</IconButton>} />
       <form className="logToolbar" onSubmit={(event) => { event.preventDefault(); onSearch(); }}>
-        <div className="segments">
-          {['all', 'real', 'simulation', 'error'].map((value) => (
-            <button
-              type="button"
-              key={value}
-              className={logFilter === value ? 'active' : ''}
-              aria-pressed={logFilter === value}
-              onClick={() => onFilterChange(value)}
-            >
-              {value === 'all' ? 'Tutti' : value === 'real' ? 'Reali' : value === 'simulation' ? 'Verifiche' : 'Errori'}
-            </button>
-          ))}
+        <div className="logToolbarPrimary">
+          <div className="segments" aria-label="Tipo di operazione">
+            {['all', 'real', 'simulation', 'error'].map((value) => (
+              <button
+                type="button"
+                key={value}
+                className={logFilter === value ? 'active' : ''}
+                aria-pressed={logFilter === value}
+                onClick={() => onFilterChange(value)}
+              >
+                {value === 'all' ? 'Tutti' : value === 'real' ? 'Modifiche reali' : value === 'simulation' ? 'Verifiche' : 'Errori'}
+              </button>
+            ))}
+          </div>
+          <span className="logResultCount" aria-live="polite">
+            {pagination.totalItems} {pagination.totalItems === 1 ? 'evento trovato' : 'eventi trovati'}
+          </span>
         </div>
-        <label className="logSearchField">
-          <span>Cerca</span>
-          <input value={logQuery} onChange={(event) => setLogQuery(event.target.value)} placeholder="Ordine, riga, prodotto o backup" />
-        </label>
-        <label className="logDateField">
-          <span>Dal</span>
-          <input type="date" value={logDateFrom} max={logDateTo || undefined} onChange={(event) => setLogDateFrom(event.target.value)} />
-        </label>
-        <label className="logDateField">
-          <span>Al</span>
-          <input type="date" value={logDateTo} min={logDateFrom || undefined} onChange={(event) => setLogDateTo(event.target.value)} />
-        </label>
-        <IconButton type="submit" icon={Search} busy={busy === 'logs'} variant="primary">Cerca</IconButton>
-        {filtersActive ? <IconButton type="button" icon={X} onClick={onClear} variant="ghost">Azzera</IconButton> : null}
+        <div className="logToolbarFields">
+          <label className="logSearchField">
+            <span>Cerca nel registro</span>
+            <input value={logQuery} onChange={(event) => setLogQuery(event.target.value)} placeholder="Ordine, articolo, prodotto o backup" />
+          </label>
+          <label className="logDateField">
+            <span>Dal</span>
+            <input type="date" value={logDateFrom} max={logDateTo || undefined} onChange={(event) => setLogDateFrom(event.target.value)} />
+          </label>
+          <label className="logDateField">
+            <span>Al</span>
+            <input type="date" value={logDateTo} min={logDateFrom || undefined} onChange={(event) => setLogDateTo(event.target.value)} />
+          </label>
+          <IconButton type="submit" icon={Search} busy={busy === 'logs'} variant="primary">Cerca</IconButton>
+          {filtersActive ? <IconButton type="button" icon={X} onClick={onClear} variant="ghost">Azzera filtri</IconButton> : null}
+        </div>
       </form>
+      {filtersActive ? (
+        <div className="logActiveFilters" aria-label="Filtri attivi">
+          <span>Filtri attivi</span>
+          {logFilter !== 'all' ? (
+            <button type="button" onClick={() => onFilterChange('all')}>
+              {logFilter === 'real' ? 'Modifiche reali' : logFilter === 'simulation' ? 'Verifiche' : 'Errori'}
+              <X className="icon" aria-hidden="true" />
+            </button>
+          ) : null}
+          {logQuery ? (
+            <button type="button" onClick={() => { setLogQuery(''); onSearch({ q: '' }); }}>
+              Testo: {logQuery}
+              <X className="icon" aria-hidden="true" />
+            </button>
+          ) : null}
+          {logDateFrom ? (
+            <button type="button" onClick={() => { setLogDateFrom(''); onSearch({ dateFrom: '' }); }}>
+              Dal {logDateFrom}
+              <X className="icon" aria-hidden="true" />
+            </button>
+          ) : null}
+          {logDateTo ? (
+            <button type="button" onClick={() => { setLogDateTo(''); onSearch({ dateTo: '' }); }}>
+              Al {logDateTo}
+              <X className="icon" aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <div className="logList">
         {error ? (
           <div className="emptyState" role="alert" aria-labelledby="logsErrorTitle">
@@ -3282,41 +3755,62 @@ export function LogsPage({
             </IconButton>
           </div>
         ) : logs.length ? (
-          logs.map((entry) => {
-            const preview = entry.preview || {};
-            const result = entry.status === 'ok' ? 'OK' : 'Errore';
-            return (
-              <details key={entry.id} className="logEntry">
-                <summary>
-                  <span className="logSummaryMain">
-                    <span className="logSummaryTitle">
-                      <Badge tone={entry.status === 'ok' ? 'ok' : 'error'}>{result}</Badge>
-                      <strong>{entry.simulate ? 'Verifica senza modifiche' : 'Modifica reale'}</strong>
-                    </span>
-                    <span className="logSummaryMeta">
-                      {shortDate(entry.at)} · Ordine {preview.orderId || '-'} · Riga {preview.orderDetailId || entry.orderDetailId || '-'}
-                    </span>
-                  </span>
-                  <span className="logExpandHint">Dettagli</span>
-                </summary>
-                <div className="logDetail">
-                  <div className="logDetailGrid">
-                    <div><span>Ordine</span><strong>{preview.orderId || '-'}</strong></div>
-                    <div><span>Riga ordine</span><strong>{preview.orderDetailId || entry.orderDetailId || '-'}</strong></div>
-                    <div><span>Quantità</span><strong>{preview.productQuantity || '-'}</strong></div>
-                    <div><span>Prezzo mantenuto</span><strong>{money(preview.totalPriceTaxIncl)}</strong></div>
-                  </div>
-                  <div className="logChange">
-                    <div><span>Prodotto precedente</span><strong>{preview.oldProductName || '-'}</strong><small>{preview.oldProductReference || 'Senza riferimento'}</small></div>
-                    <ChevronRight className="icon" aria-hidden="true" />
-                    <div><span>Prodotto nuovo</span><strong>{preview.newProductName || '-'}</strong><small>{preview.newProductReference || 'Senza riferimento'}</small></div>
-                  </div>
-                  {entry.backupFile ? <div className="logDetailNote"><Archive className="icon" /><span>Backup: <strong>{entry.backupFile}</strong></span></div> : null}
-                  {entry.error ? <div className="alert alert-error"><AlertTriangle className="icon" />{entry.error}</div> : null}
-                </div>
-              </details>
-            );
-          })
+          groupedLogs.map((group) => (
+            <section key={group.key} className="logDayGroup" aria-labelledby={`log-day-${group.key}`}>
+              <h3 id={`log-day-${group.key}`}>{group.label}</h3>
+              <div>
+                {group.entries.map((entry) => {
+                  const preview = entry.preview || {};
+                  const result = entry.status === 'ok' ? 'Completata' : 'Errore';
+                  return (
+                    <details key={entry.id} className={cx('logEntry', entry.simulate ? 'is-simulation' : 'is-real', entry.status !== 'ok' && 'is-error')}>
+                      <summary>
+                        <span className="logEventIcon" aria-hidden="true">
+                          {entry.status !== 'ok' ? <AlertTriangle /> : entry.simulate ? <ShieldCheck /> : <Pencil />}
+                        </span>
+                        <span className="logSummaryMain">
+                          <span className="logSummaryTitle">
+                            <strong>{entry.simulate ? 'Verifica senza modifiche' : 'Modifica reale'}</strong>
+                            <Badge tone={entry.status === 'ok' ? 'ok' : 'error'}>{result}</Badge>
+                          </span>
+                          <span className="logSummaryMeta">
+                            Ordine {preview.orderId || '-'} · Riga {preview.orderDetailId || entry.orderDetailId || '-'}
+                          </span>
+                          {preview.oldProductName || preview.newProductName ? (
+                            <span className="logSummaryChange">
+                              <span>{preview.oldProductName || 'Prodotto precedente'}</span>
+                              <ArrowRight className="icon" aria-hidden="true" />
+                              <strong>{preview.newProductName || 'Prodotto nuovo'}</strong>
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="logSummarySide">
+                          <time>{shortDate(entry.at)}</time>
+                          <ChevronRight className="logExpandChevron" aria-hidden="true" />
+                          <span className="srOnly">Apri dettagli</span>
+                        </span>
+                      </summary>
+                      <div className="logDetail">
+                        <div className="logDetailGrid">
+                          <div><span>Ordine</span><strong>{preview.orderId || '-'}</strong></div>
+                          <div><span>Riga ordine</span><strong>{preview.orderDetailId || entry.orderDetailId || '-'}</strong></div>
+                          <div><span>Quantità</span><strong>{preview.productQuantity || '-'}</strong></div>
+                          <div><span>Prezzo mantenuto</span><strong>{money(preview.totalPriceTaxIncl)}</strong></div>
+                        </div>
+                        <div className="logChange">
+                          <div><span>Prodotto precedente</span><strong>{preview.oldProductName || '-'}</strong><small>{preview.oldProductReference || 'Senza riferimento'}</small></div>
+                          <ChevronRight className="icon" aria-hidden="true" />
+                          <div><span>Prodotto nuovo</span><strong>{preview.newProductName || '-'}</strong><small>{preview.newProductReference || 'Senza riferimento'}</small></div>
+                        </div>
+                        {entry.backupFile ? <div className="logDetailNote"><Archive className="icon" /><span>Backup: <strong>{entry.backupFile}</strong></span></div> : null}
+                        {entry.error ? <div className="alert alert-error"><AlertTriangle className="icon" />{entry.error}</div> : null}
+                      </div>
+                    </details>
+                  );
+                })}
+              </div>
+            </section>
+          ))
         ) : (
           <div className="emptyState logEmptyState">
             <FileClock className="titleIcon" aria-hidden="true" />
@@ -3370,6 +3864,20 @@ export function LogsPage({
       ) : null}
     </section>
   );
+}
+
+function formatLogDay(value) {
+  const date = new Date(String(value || '').replace(' ', 'T'));
+  if (Number.isNaN(date.getTime())) return 'Data non disponibile';
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  const sameDay = (left, right) => left.getFullYear() === right.getFullYear()
+    && left.getMonth() === right.getMonth()
+    && left.getDate() === right.getDate();
+  if (sameDay(date, today)) return 'Oggi';
+  if (sameDay(date, yesterday)) return 'Ieri';
+  return date.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
 if (typeof document !== 'undefined') {

@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PrestashopClient } from './prestashopClient.js';
+import { registerOrderImportRoutes } from './orderImport.js';
 import {
   canonicalizeOrder,
   canonicalizeOrders,
@@ -1886,6 +1887,8 @@ app.delete('/api/integration-tokens/:id', asyncRoute(async (req, res) => {
   await writeLocalConfig({ ...config, integrationTokens });
   res.json({ ok: true });
 }));
+
+registerOrderImportRoutes(app, { asyncRoute, isAuthorized, getClient, dataRoot, appendChangeLog });
 
 app.get('/api/order-states', asyncRoute(async (req, res) => {
   if (!(await isAuthorized(req))) {

@@ -5,7 +5,7 @@ Questa app e una console locale Node.js/Express per modificare righe ordine Pres
 ## Requisiti minimi
 
 - Alpine Linux 3.19 o superiore
-- Node.js 20 LTS o superiore
+- Node.js 22.12+ o 24 consigliato (per compilare serve una versione supportata da Vite)
 - npm incluso con Node.js
 - 1 vCPU
 - 512 MB RAM per uso leggero; 1 GB consigliato se sincronizzi cache fino a 1000 ordini
@@ -37,11 +37,13 @@ Carica lo zip oppure clona il repository GitHub, poi installa:
 unzip prestashop-order-product-swapper-alpine.zip -d /opt/prestashop-order-console
 chown -R prestashop-console:prestashop-console /opt/prestashop-order-console
 
-su prestashop-console -s /bin/sh -c 'npm ci --omit=dev'
+su prestashop-console -s /bin/sh -c 'npm ci --omit=dev --ignore-scripts'
 ```
 
-`npm ci` esegue automaticamente anche la compilazione del frontend. Il
-pacchetto contiene comunque una build pronta in `dist/app`.
+Il pacchetto contiene frontend e integrazioni già compilati. Il comando
+`npm ci --omit=dev --ignore-scripts` installa le dipendenze senza ricompilare.
+Per una installazione da Git usare invece `npm ci --omit=dev`, che esegue
+automaticamente la compilazione.
 
 Se usi GitHub invece dello zip:
 
@@ -51,6 +53,9 @@ cd /opt/prestashop-order-console
 chown -R prestashop-console:prestashop-console /opt/prestashop-order-console
 su prestashop-console -s /bin/sh -c 'npm ci --omit=dev'
 ```
+
+Per importare ordini CSV, abilitare inoltre i permessi elencati nella sezione
+importazione del `README.md`; i permessi minimi sopra servono alla sostituzione prodotti.
 
 ## Configurazione
 
@@ -105,43 +110,12 @@ tail -f /var/log/prestashop-order-console.err
 
 ## Aggiornamento pulito
 
-Prima salva i dati locali:
-
-```sh
-cd /opt/prestashop-order-console
-mkdir -p /root/prestashop-console-backup
-cp -a .env app-config.json order-cache.json templates_export.csv product-canonical-groups.json backups logs /root/prestashop-console-backup/ 2>/dev/null || true
-```
-
-Poi aggiorna da GitHub:
-
-```sh
-rc-service prestashop-order-console stop
-cd /opt/prestashop-order-console
-git pull --ff-only
-npm ci --omit=dev
-chown -R prestashop-console:prestashop-console /opt/prestashop-order-console
-rc-service prestashop-order-console start
-```
-
-Oppure aggiorna da zip:
-
-```sh
-rc-service prestashop-order-console stop
-cd /opt
-mv prestashop-order-console prestashop-order-console.old
-mkdir prestashop-order-console
-unzip prestashop-order-product-swapper-alpine.zip -d prestashop-order-console
-cp -a /root/prestashop-console-backup/.env /root/prestashop-console-backup/app-config.json /root/prestashop-console-backup/order-cache.json /root/prestashop-console-backup/templates_export.csv /root/prestashop-console-backup/product-canonical-groups.json /root/prestashop-console-backup/backups /root/prestashop-console-backup/logs /opt/prestashop-order-console/ 2>/dev/null || true
-cd /opt/prestashop-order-console
-npm ci --omit=dev
-chown -R prestashop-console:prestashop-console /opt/prestashop-order-console
-rc-service prestashop-order-console start
-```
-
-Se il frontend non cambia dopo un aggiornamento, verifica che esista
-`frontend/vite.config.js`, esegui `npm run frontend:build`, riavvia OpenRC e
-ricarica il browser senza cache.
+Seguire [AGGIORNAMENTO.md](AGGIORNAMENTO.md), incluso nello ZIP.
+La procedura prepara una cartella nuova, conserva quella precedente e
+trasferisce configurazione, catalogo, cache, log, backup, bozze e l'intera
+cartella `order-import-jobs/`, necessaria per recuperi e protezione dai duplicati.
+Conservare anche la directory esterna se si usa `APP_DATA_DIR`.
+Non estrarre lo ZIP sopra l'installazione esistente.
 
 ## File da non pubblicare su GitHub
 
@@ -153,5 +127,7 @@ Non caricare mai:
 - `product-canonical-groups.json`
 - `backups/`
 - `logs/`
+- `order-drafts/`
+- `order-import-jobs/`
 
 Valuta anche se pubblicare `templates_export.csv`: puo contenere dati reali del catalogo.

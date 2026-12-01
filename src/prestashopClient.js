@@ -1,7 +1,9 @@
 import { XMLBuilder, XMLParser } from 'fast-xml-parser';
+import { xmlText } from '../shared/prestashop-xml.js';
 
 const parser = new XMLParser({
   ignoreAttributes: false,
+  parseTagValue: false,
   attributeNamePrefix: '@_',
   textNodeName: '#text',
 });
@@ -24,9 +26,7 @@ function toArray(value) {
 }
 
 function textValue(value) {
-  if (value == null) return '';
-  if (typeof value === 'object' && '#text' in value) return String(value['#text'] ?? '');
-  return String(value);
+  return xmlText(value);
 }
 
 function languageValue(value, languageId) {
@@ -210,13 +210,14 @@ export class PrestashopClient {
 
   async list(resource, params = {}, options = {}) {
     const data = await this.request(resource, { params, ...options });
-    const entries = data?.prestashop?.[resource]?.[resource.slice(0, -1)] || data?.prestashop?.[resource]?.[resource];
+    const singular = { addresses: 'address', countries: 'country', currencies: 'currency' }[resource] || resource.slice(0, -1);
+    const entries = data?.prestashop?.[resource]?.[singular] || data?.prestashop?.[resource]?.[resource];
     return toArray(entries);
   }
 
   async get(resource, id, options = {}) {
     const data = await this.request(`${resource}/${id}`, options);
-    const singular = resource.endsWith('s') ? resource.slice(0, -1) : resource;
+    const singular = { addresses: 'address', countries: 'country', currencies: 'currency' }[resource] || (resource.endsWith('s') ? resource.slice(0, -1) : resource);
     return data?.prestashop?.[singular];
   }
 
@@ -232,6 +233,16 @@ export class PrestashopClient {
       method: 'PUT',
       body: xml,
     });
+  }
+
+  async post(resource, entityName, entity, params = {}) {
+    const body = builder.build({
+      prestashop: {
+        '@_xmlns:xlink': 'http://www.w3.org/1999/xlink',
+        [entityName]: entity,
+      },
+    });
+    return this.request(resource, { method: 'POST', body, params });
   }
 
   async searchOrders(query, filters = {}) {
