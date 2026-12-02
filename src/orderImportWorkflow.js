@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { IMPORT_CUSTOMER_ID, buildImportNotes } from '../shared/order-import-model.js';
+import { IMPORT_CUSTOMER_ID, buildImportNotes, jobInvoiceAddressId } from '../shared/order-import-model.js';
+import { verifyImportInvoiceAddress } from './orderImportBilling.js';
 import { importTotals, importAmount } from '../shared/order-import-pricing.js';
 import { finalizeImportedOrderState } from './orderImportState.js';
 import { findWirePaymentModule } from './orderImportPayment.js';
@@ -20,7 +21,7 @@ const cleanScalar=xmlText;
 const html=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 
 function businessDraft(d) {
-  return {externalReference:d.externalReference,customerId:d.customerId,delivery:d.delivery,currencyId:d.currencyId,languageId:d.languageId,carrierMode:d.carrierMode,carrierId:d.carrierId,orderStateId:d.orderStateId,initialStateId:d.shopDefaults?.webserviceOrderStateId,payment:d.payment,paymentModule:d.paymentModule||'bankwire',notes:d.notes,submissionDate:d.submissionDate,shippingIncl:d.shippingIncl,items:d.items.map(r=>({productId:r.productId,productAttributeId:r.productAttributeId,quantity:r.quantity,priceIncl:r.priceIncl,priceExcl:r.priceExcl,taxRate:r.taxRate}))};
+  return {externalReference:d.externalReference,customerId:d.customerId,invoiceAddressId:d.invoiceAddressId,invoiceAddress:d.invoiceAddress,orderMessage:d.orderMessage,rounding:d.rounding||null,delivery:d.delivery,currencyId:d.currencyId,languageId:d.languageId,carrierMode:d.carrierMode,carrierId:d.carrierId,orderStateId:d.orderStateId,initialStateId:d.shopDefaults?.webserviceOrderStateId,payment:d.payment,paymentModule:d.paymentModule||'bankwire',notes:d.notes,submissionDate:d.submissionDate,shippingIncl:d.shippingIncl,items:d.items.map(r=>({productId:r.productId,productAttributeId:r.productAttributeId,quantity:r.quantity,priceIncl:r.priceIncl,priceExcl:r.priceExcl,taxRate:r.taxRate}))};
 }
 function publicJob(job) {
   return {id:job.id,status:job.status,stage:job.stage,externalReference:job.draft.externalReference,orderId:job.ids.orderId||'',orderIds:job.orderIds||[],reference:job.reference||'',cartId:job.ids.cartId||'',addressId:job.ids.addressId||'',currentStateId:job.stateChange?.currentStateId||'',targetStateId:job.draft.orderStateId,total:importTotals(job.draft)?.total,totals:job.verifiedTotals||importTotals(job.draft),amountCheck:job.amountCheck||null,fiscalVerification:job.fiscalVerification||null,reconciliation:job.reconciliation?{productPricesChanged:Boolean(job.reconciliation.productPricesChanged),payment:job.reconciliation.payment||null,completedAt:job.reconciliation.completedAt||null}:null,canReconcile:true,sourceAmounts:job.draft.sourceAmounts||null,sourceTotal:job.draft.sourceTotal||'',sourceRounded:job.draft.sourceRounded||'',removedAt:job.removedAt||'',currencyId:job.draft.currencyId,carrierId:job.actualCarrierId||'',message:job.message||'',warnings:job.warnings||[],lastFailure:job.lastFailure||null,updatedAt:job.updatedAt,canResume:job.status!=='complete'};
@@ -169,13 +170,20 @@ export function createOrderImportWorkflow({dataRoot,getClient,resolveDraft,valid
     try {
       const d=job.draft;const resourceKey=job.resourceKey||job.id;const marker=`OrderConsole:${resourceKey.slice(0,32)}`;const alias=`Import ${resourceKey.slice(0,24)}`;
       await checkpoint('address');
+      if(job.ids.invoiceAddressId)await verifyImportInvoiceAddress(client);
       const addressBody={id_customer:IMPORT_CUSTOMER_ID,id_country:d.delivery.countryId,id_state:d.delivery.stateId||'0',alias,firstname:d.delivery.firstName,lastname:d.delivery.lastName,address1:d.delivery.address1,address2:d.delivery.address2||'',postcode:d.delivery.postcode,city:d.delivery.city,phone_mobile:d.delivery.phone||''};
+      // Older attempts must keep their saved mobile-only address contract.
+      if(job.addressPhoneField==='phone') {
+        addressBody.phone=d.delivery.phone||'';
+        addressBody.phone_mobile='';
+      }
       const verifyAddress=row=>{for(const field of Object.keys(addressBody))if(text(row?.[field])!==String(addressBody[field]))throw fail('L’indirizzo di recupero non corrisponde alla bozza.',409);};
       const addressId=await ensure('addressId','addresses','address',addressBody,async()=>{
         const rows=await list(client,'addresses','address',{'filter[id_customer]':`[${IMPORT_CUSTOMER_ID}]`,'filter[alias]':`[${alias}]`});
         for(const row of rows)verifyAddress(row);
         return rows;
       });
+      const invoiceAddressId=jobInvoiceAddressId(job);
       const customer=await client.get('customers',IMPORT_CUSTOMER_ID);
       if(!customer||text(customer.active)!=='1'||!text(customer.secure_key))throw fail('Cliente non disponibile: importazione interrotta.',409);
       await checkpoint('cart');
@@ -188,9 +196,9 @@ export function createOrderImportWorkflow({dataRoot,getClient,resolveDraft,valid
       }
       const cartMessage=job.cartMessage;
       const rows=new Map();for(const item of d.items){const key=`${item.productId}:${item.productAttributeId}`;const old=rows.get(key);rows.set(key,{...item,quantity:String(Number(old?.quantity||0)+Number(item.quantity))});}
-      const cartId=await ensure('cartId','carts','cart',{id_customer:IMPORT_CUSTOMER_ID,id_address_delivery:addressId,id_address_invoice:addressId,id_currency:d.currencyId,id_lang:d.languageId,id_shop:d.shopId,secure_key:text(customer.secure_key),id_carrier:d.carrierMode==='manual'?d.carrierId:'0',gift:'0',gift_message:cartMessage,associations:{cart_rows:{cart_row:[...rows.values()].map(item=>({id_product:item.productId,id_product_attribute:item.productAttributeId,id_address_delivery:addressId,id_customization:'0',quantity:item.quantity}))}}},async()=>{
+      const cartId=await ensure('cartId','carts','cart',{id_customer:IMPORT_CUSTOMER_ID,id_address_delivery:addressId,id_address_invoice:invoiceAddressId,id_currency:d.currencyId,id_lang:d.languageId,id_shop:d.shopId,secure_key:text(customer.secure_key),id_carrier:d.carrierMode==='manual'?d.carrierId:'0',gift:'0',gift_message:cartMessage,associations:{cart_rows:{cart_row:[...rows.values()].map(item=>({id_product:item.productId,id_product_attribute:item.productAttributeId,id_address_delivery:addressId,id_customization:'0',quantity:item.quantity}))}}},async()=>{
         const found=await list(client,'carts','cart',{'filter[id_customer]':`[${IMPORT_CUSTOMER_ID}]`,'filter[id_address_delivery]':`[${addressId}]`});
-        for(const cart of found){if(text(cart.id_customer)!==IMPORT_CUSTOMER_ID||text(cart.id_address_delivery)!==addressId||text(cart.id_address_invoice)!==addressId||text(cart.id_currency)!==String(d.currencyId)||text(cart.gift_message)!==cartMessage)throw fail('Il carrello di recupero non corrisponde alla bozza.',409);}
+        for(const cart of found){if(text(cart.id_customer)!==IMPORT_CUSTOMER_ID||text(cart.id_address_delivery)!==addressId||text(cart.id_address_invoice)!==invoiceAddressId||text(cart.id_currency)!==String(d.currencyId)||text(cart.gift_message)!==cartMessage)throw fail('Il carrello di recupero non corrisponde alla bozza.',409);}
         return found;
       });
       await checkpoint('specific_prices');
@@ -204,12 +212,13 @@ export function createOrderImportWorkflow({dataRoot,getClient,resolveDraft,valid
       }
       const currentCart=await client.get('carts',cartId);
       verifyAddress(await client.get('addresses',addressId));
+      if(job.ids.invoiceAddressId)await verifyImportInvoiceAddress(client);
       const currentRows=array(currentCart?.associations?.cart_rows?.cart_row);
-      if(!currentCart||text(currentCart.id_customer)!==IMPORT_CUSTOMER_ID||text(currentCart.id_address_delivery)!==addressId||text(currentCart.id_address_invoice)!==addressId||text(currentCart.id_currency)!==String(d.currencyId)||text(currentCart.id_lang)!==String(d.languageId)||text(currentCart.gift_message)!==cartMessage||currentRows.length!==rows.size)throw fail('Il carrello è cambiato: creazione ordine interrotta.',409);
+      if(!currentCart||text(currentCart.id_customer)!==IMPORT_CUSTOMER_ID||text(currentCart.id_address_delivery)!==addressId||text(currentCart.id_address_invoice)!==invoiceAddressId||text(currentCart.id_currency)!==String(d.currencyId)||text(currentCart.id_lang)!==String(d.languageId)||text(currentCart.gift_message)!==cartMessage||currentRows.length!==rows.size)throw fail('Il carrello è cambiato: creazione ordine interrotta.',409);
       for(const row of currentRows){const expected=rows.get(`${text(row.id_product)}:${text(row.id_product_attribute)||'0'}`);if(!expected||text(row.quantity)!==expected.quantity)throw fail('Le righe del carrello sono cambiate: creazione ordine interrotta.',409);}
       await checkpoint('order');
       const totals=importTotals(d);
-      const orderId=await ensure('orderId','orders','order',{id_address_delivery:addressId,id_address_invoice:addressId,id_cart:cartId,id_currency:d.currencyId,id_lang:d.languageId,id_customer:IMPORT_CUSTOMER_ID,id_carrier:d.carrierMode==='manual'?d.carrierId:'0',module:d.paymentModule,payment:d.payment,total_paid:totals.total.toFixed(2),total_paid_real:totals.total.toFixed(2),total_products:totals.productsExcl.toFixed(6),total_products_wt:totals.productsIncl.toFixed(2),conversion_rate:'1',id_shop:d.shopId},()=>list(client,'orders','order',{'filter[id_cart]':`[${cartId}]`}));
+      const orderId=await ensure('orderId','orders','order',{id_address_delivery:addressId,id_address_invoice:invoiceAddressId,id_cart:cartId,id_currency:d.currencyId,id_lang:d.languageId,id_customer:IMPORT_CUSTOMER_ID,id_carrier:d.carrierMode==='manual'?d.carrierId:'0',module:d.paymentModule,payment:d.payment,total_paid:totals.total.toFixed(2),total_paid_real:totals.total.toFixed(2),total_products:totals.productsExcl.toFixed(6),total_products_wt:totals.productsIncl.toFixed(2),conversion_rate:'1',id_shop:d.shopId},()=>list(client,'orders','order',{'filter[id_cart]':`[${cartId}]`}));
       const created=await list(client,'orders','order',{'filter[id_cart]':`[${cartId}]`});
       job.orderIds=created.map(o=>text(o.id));await save();
       if(created.length!==1||text(created[0].id)!==orderId)throw fail('Il carrello ha generato più ordini: verifica manuale richiesta. Nessun ordine viene ricreato.',409);
@@ -269,7 +278,7 @@ export function createOrderImportWorkflow({dataRoot,getClient,resolveDraft,valid
       const checked=await check(prepared.draft,client);
       if(!checked.canCreate)throw fail(checked.errors.join(' '),409);
       if(hash(JSON.stringify(businessDraft(checked.draft)))!==prepared.fingerprint)throw fail('Dati o imposte cambiati: ripeti la verifica prima di creare l’ordine.',409);
-      const job={id:prepared.jobId,resourceKey:hash(`${prepared.jobId}:${preflightId}`),shopKey:prepared.shopKey,draft:checked.draft,ids:{},pending:{},status:'running',stage:'starting',warnings:[],createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+      const job={id:prepared.jobId,resourceKey:hash(`${prepared.jobId}:${preflightId}`),shopKey:prepared.shopKey,draft:checked.draft,addressPhoneField:'phone',ids:{invoiceAddressId:checked.draft.invoiceAddressId},pending:{},status:'running',stage:'starting',warnings:[],createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
       await write(`${job.id}.json`,job);return run(client,job);
     });
   }

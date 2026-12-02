@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
+    "update:safe": "node scripts/update-safe.mjs --apply",
     "test": "node --test",
     "check:dialog": "node scripts/check-dialog-accessibility.mjs",
     "check:orders-empty": "node scripts/check-orders-empty-state.mjs",

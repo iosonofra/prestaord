@@ -1,6 +1,14 @@
 import { applyImportedTax } from './order-import-pricing.js';
 
 export const IMPORT_CUSTOMER_ID = '314615';
+export const IMPORT_INVOICE_ADDRESS = Object.freeze({
+  id:'355199',customerId:IMPORT_CUSTOMER_ID,fullName:'SAS TSG LAB',
+  address1:'8 RUE DU SENTIER',address2:'',postcode:'75002',city:'PARIS',
+  countryId:'8',country:'Francia',phone:'+33632434017',
+});
+
+// Old import journals keep their original delivery=billing contract.
+export const jobInvoiceAddressId = job => job.ids.invoiceAddressId || job.ids.addressId;
 
 // The full name remains authoritative. PrestaShop requires two address fields;
 // use the first word as firstname and keep the remaining words in lastname.
@@ -26,15 +34,15 @@ export function normalizeImportDraft(input) {
     carrierMode,
     carrierId: carrierMode === 'automatic' ? '' : String(input.carrierId || ''),
     deliveryMode: 'csv',
-    invoiceSameAsDelivery: true,
-    invoiceAddressId: '',
+    invoiceSameAsDelivery: false,
+    invoiceAddressId: IMPORT_INVOICE_ADDRESS.id,
     deliveryAddressId: '',
     delivery: { ...previous, ...name, fullName },
     items: Array.isArray(input.items) ? input.items.map((item) => {
       if (!item || typeof item !== 'object') return item;
       const productId = String(item.identifier ?? item.productId ?? '').trim();
       const changed = productId !== String(item.productId ?? '');
-      return { ...item, identifier: productId, productId, ...(changed ? {name:'',reference:'',productAttributeId:'0'} : {}) };
+      return { ...item, identifier: productId, productId, ...(changed ? {name:'',reference:'',productAttributeId:'0',stockInfo:null,active:'',availableForOrder:''} : {}) };
     }) : input.items,
   });
 }

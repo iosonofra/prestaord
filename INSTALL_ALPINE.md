@@ -111,9 +111,14 @@ tail -f /var/log/prestashop-order-console.err
 ## Aggiornamento pulito
 
 Seguire [AGGIORNAMENTO.md](AGGIORNAMENTO.md), incluso nello ZIP.
-La procedura prepara una cartella nuova, conserva quella precedente e
-trasferisce configurazione, catalogo, cache, log, backup, bozze e l'intera
-cartella `order-import-jobs/`, necessaria per recuperi e protezione dai duplicati.
+Per GitHub usare la sezione **Aggiornamento protetto da GitHub — Alpine / OpenRC**:
+lo script separa i dati dal clone tramite `APP_DATA_DIR`, conserva backup e
+confronta checksum di catalogo e registro prima e dopo aggiornamento/build.
+Solo dopo i controlli riavvia il servizio. Il semplice `git pull` non basta
+a proteggere un CSV operativo ancora versionato.
+Per lo ZIP la procedura prepara una cartella nuova e trasferisce configurazione,
+catalogo, cache, log, backup, bozze e l'intera cartella `order-import-jobs/`,
+necessaria per recuperi e protezione dai duplicati.
 Conservare anche la directory esterna se si usa `APP_DATA_DIR`.
 Non estrarre lo ZIP sopra l'installazione esistente.
 
@@ -130,4 +135,6 @@ Non caricare mai:
 - `order-drafts/`
 - `order-import-jobs/`
 
-Valuta anche se pubblicare `templates_export.csv`: puo contenere dati reali del catalogo.
+Non pubblicare il catalogo operativo `templates_export.csv`: contiene dati locali.
+Nel pacchetto ZIP viene incluso solo un modello vuoto. La procedura protetta
+mantiene il catalogo effettivo nella directory dati esterna al clone Git.

@@ -62,8 +62,8 @@ try {
   await waitFor(`document.querySelector('.orderImportPage')?.textContent.includes('I permessi previsti sono presenti')`);
   console.log('Sezione importazione aperta.');
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('.importRegistry')).display`),'none');
-  const firstCsv=path.join(root,'order_1384086466143330947. NON CARICATO.csv');
-  const secondCsv=path.join(root,'order_1064709047512251875- CARICATO.csv');
+  const firstCsv=path.join(root,'scripts','fixtures','order-sample-se.csv');
+  const secondCsv=path.join(root,'scripts','fixtures','order-sample-fr.csv');
   await dropFiles([firstCsv,secondCsv]);
   await waitFor(`document.querySelector('.alert-error')?.textContent.includes('un solo file CSV')`);
   const invalidFile=path.join(directory,'invalid.txt');await fs.writeFile(invalidFile,'invalid');
@@ -71,12 +71,14 @@ try {
   assert.equal(await evaluate(`!!document.querySelector('.importEditor')`),false);
   await dropFiles([firstCsv]);
   await waitFor(`!!document.querySelector('.importEditor')`);
+  assert.ok(await evaluate(`document.querySelector('.importDropzone').classList.contains('isCompact') && document.querySelector('.importDropzone').textContent.includes('Sostituisci CSV')`));
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.importIntro .panelHeader')).display`),'none');
   await click('Registro importazioni');
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('.importRegistry')).display==='none'`),false);
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('.importEditor')).display`),'none');
   await click('Carica CSV');
   assert.equal(await evaluate(`document.querySelector('.importEditor input').value`),'1384086466143330947');
-  assert.ok(await evaluate(`document.querySelector('.importCsvPreview').textContent.includes('beneficiary_name') && document.querySelector('.importCsvPreview').textContent.includes('ANTON STEFAN FROBERG')`));
+  assert.ok(await evaluate(`document.querySelector('.importCsvPreview').textContent.includes('beneficiary_name') && document.querySelector('.importCsvPreview').textContent.includes('ANTON STEFAN EXEMPEL')`));
   assert.equal(await evaluate(`(()=>{const input=[...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Prezzo unitario IVA esclusa (destinazione)').querySelector('input');return input.readOnly&&input.value;})()`),'174.06');
   assert.equal(await evaluate(`(()=>{const input=[...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Spedizione IVA esclusa (destinazione e corriere)').querySelector('input');return input.readOnly&&input.value;})()`),'');
   assert.ok(await evaluate(`document.querySelector('.importReview').textContent.includes('235,77') && document.querySelector('.importReview').textContent.includes('IVA destinazione')`));
@@ -85,14 +87,35 @@ try {
   assert.equal(await evaluate(`[...document.querySelectorAll('.importCsvFields > div')].find(row=>row.querySelector('dt').textContent==='item_unit_price_including_taxes').querySelector('dd').textContent`),'217.57');
   assert.ok(await evaluate(`document.querySelector('.importOrderAmounts').textContent.includes('225,00 EUR') && document.querySelector('.importCsvAmounts').textContent.includes('235,77 EUR') && document.querySelector('.importTotalDifference').textContent.includes('-10,77 EUR')`));
   await setField('Prezzo unitario IVA inclusa','217.57');await setField('Spedizione IVA inclusa','18.20');
+  await click('Applica arrotondamento CSV');
+  assert.ok(await evaluate(`document.querySelector('.importOrderAmounts').textContent.includes('218,00 EUR') && document.querySelector('.importOrderAmounts').textContent.includes('18,00 EUR') && document.querySelector('.importOrderAmounts').textContent.includes('236,00 EUR')`));
+  assert.ok(await evaluate(`document.querySelector('.importCsvAmounts').textContent.includes('Arrotondato CSV · totale raggiunto') && document.querySelector('.importCsvAmounts').textContent.includes('217,57 EUR')`));
+  await click('Verifica e continua');await waitFor(`!!document.querySelector('.importConfirmation')`);
+  assert.ok(await evaluate(`document.querySelector('.importConfirmation').textContent.includes('Arrotondamento CSV applicato')`));
+  await click('Modifica dati');await click('Annulla arrotondamento');
+  assert.ok(await evaluate(`document.querySelector('.importOrderAmounts').textContent.includes('235,77 EUR') && document.querySelector('.importCsvAmounts').textContent.includes('Arrotondato CSV · non applicato')`));
+  await click('Applica arrotondamento CSV');await setField('Spedizione IVA inclusa','18.20');
+  assert.equal(await evaluate(`!![...document.querySelectorAll('.importRounding button')].find(button=>button.textContent.includes('Annulla arrotondamento'))`),false);
+  await setField('Prezzo unitario IVA inclusa','217.57');
   assert.equal(await evaluate(` [...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Valuta').querySelector('select').value`),'1');
   assert.equal(await evaluate(` [...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Lingua ordine').querySelector('select').value`),'1');
   assert.equal(await evaluate(` [...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Stato finale richiesto dopo la creazione').querySelector('select').value`),'10');
   assert.equal(await evaluate(` [...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Corriere').querySelector('select').value`),'auto');
   assert.equal(await evaluate(` [...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Metodo di pagamento richiesto').querySelector('input').value`),'Bonifico bancario');
   assert.ok(await evaluate(`document.querySelector('.importEditor').textContent.includes('ID 314615') && document.querySelector('.importEditor').textContent.includes('Articolo di esempio')`));
+  assert.ok(await evaluate(`document.querySelector('.importStock').textContent.includes('Prodotto disponibile') && document.querySelector('.importStock dd').textContent==='6'`));
+  await setField('Quantità','7');
+  assert.ok(await evaluate(`document.querySelector('.importStock').textContent.includes('Scorte insufficienti') && document.querySelectorAll('.importStock dd')[1].textContent==='7'`));
+  await setField('Quantità','1');
+  shop.records.stock_availables[0].quantity='0';await click('Verifica disponibilità');
+  await waitFor(`!document.querySelector('.importEditor').disabled && document.querySelector('.importStock').textContent.includes('Prodotto esaurito')`);
+  shop.disabled.add('stock_availables:get');await click('Verifica disponibilità');
+  await waitFor(`!document.querySelector('.importEditor').disabled && document.querySelector('.importStock').textContent.includes('Disponibilità non verificata')`);
+  assert.ok(await evaluate(`document.querySelector('.importStock').textContent.includes('GET su stock_availables') && document.querySelector('.importStock dd').textContent==='Da verificare'`));
+  shop.disabled.delete('stock_availables:get');shop.records.stock_availables[0].quantity='6';await click('Verifica disponibilità');
+  await waitFor(`!document.querySelector('.importEditor').disabled && document.querySelector('.importStock').textContent.includes('Prodotto disponibile')`);
   assert.equal(await evaluate(`document.querySelectorAll('.importEditor select').length`),6);
-  assert.equal(await evaluate(`[...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Nome e cognome destinatario').querySelector('input').value`),'ANTON STEFAN FROBERG');
+  assert.equal(await evaluate(`[...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Nome e cognome destinatario').querySelector('input').value`),'ANTON STEFAN EXEMPEL');
   assert.equal(await evaluate(`[...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Paese di consegna').querySelector('select').value`),'18');
   assert.ok(await evaluate(`document.querySelector('.importEditor').textContent.includes('Riferimento interno CSV: 1384086466143330947')`));
   assert.equal(await evaluate(`[...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Messaggio ordine').querySelector('input').value`),'Ordine importato da CSV — Riferimento: 1384086466143330947');
@@ -110,15 +133,22 @@ try {
   await click('Ordini');await click('Importa ordini');
   assert.ok(await evaluate(`!!document.querySelector('.importEditor') && document.querySelector('.importEditor').textContent.includes('Cliente Esempio')`));
   const captures=[];
-  for(const width of [1440,375]){
+  for(const width of [2560,1440,375]){
     await send('Emulation.setDeviceMetricsOverride',{width,height:width===375?900:1000,deviceScaleFactor:1,mobile:false});await evaluate('window.scrollTo(0,0)');await pause(100);
     const overflow=await evaluate(`(()=>{const w=innerWidth;return [...document.querySelectorAll('.orderImportPage button,.orderImportPage input,.orderImportPage select,.orderImportPage .panel')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&(r.left < -1||r.right>w+1);}).map(e=>e.tagName+':'+e.className);})()`);
     assert.deepEqual(overflow,[],`Controlli fuori schermo a ${width}px`);
+    assert.ok(await evaluate(`Math.abs(document.querySelector('.topbar h1').getBoundingClientRect().left-document.querySelector('.orderImportPage').getBoundingClientRect().left)<2`),`Titolo e modulo non allineati a ${width}px`);
     const shot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
     const destination=path.join(directory,`import-${width}.png`);await fs.writeFile(destination,Buffer.from(shot.data,'base64'));captures.push(destination);
-    await evaluate(`[...document.querySelectorAll('.importEditor .panel')].find(p=>p.querySelector('h2')?.textContent==='Consegna e fatturazione').scrollIntoView({block:'start'})`);
+    await evaluate(`[...document.querySelectorAll('.importEditor .panel')].find(p=>p.querySelector('h2')?.textContent==='Consegna').scrollIntoView({block:'start'})`);
     const deliveryShot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
     const deliveryDestination=path.join(directory,`delivery-${width}.png`);await fs.writeFile(deliveryDestination,Buffer.from(deliveryShot.data,'base64'));captures.push(deliveryDestination);
+    await evaluate(`document.querySelector('.importProducts').scrollIntoView({block:'center'})`);
+    assert.ok(await evaluate(`(()=>{const r=document.querySelector('.importStickyActions').getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight+1;})()`),`Riepilogo persistente non visibile a ${width}px`);
+    await waitFor(`document.querySelector('.importStickyActions').classList.contains('isDocked')`);
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('.importStickyActions')).borderBottomLeftRadius`),'0px');
+    const stockShot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+    const stockDestination=path.join(directory,`stock-${width}.png`);await fs.writeFile(stockDestination,Buffer.from(stockShot.data,'base64'));captures.push(stockDestination);
     await evaluate(`document.querySelector('.importCsvPreview').open=true;document.querySelector('.importCsvPreview').scrollIntoView({block:'start'})`);
     assert.ok(await evaluate(`document.querySelector('.importCsvPreview').scrollWidth<=document.querySelector('.importCsvPreview').clientWidth`));
     const csvShot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
@@ -129,6 +159,11 @@ try {
     await evaluate(`document.querySelector('.importEditor .importReview').scrollIntoView({block:'end'})`);
     const reviewShot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
     const reviewDestination=path.join(directory,`review-${width}.png`);await fs.writeFile(reviewDestination,Buffer.from(reviewShot.data,'base64'));captures.push(reviewDestination);
+    await evaluate(`window.scrollTo(0,document.documentElement.scrollHeight)`);
+    await waitFor(`!document.querySelector('.importStickyActions').classList.contains('isDocked')`);
+    assert.ok(await evaluate(`parseFloat(getComputedStyle(document.querySelector('.importStickyActions')).borderBottomLeftRadius)>0 && parseFloat(getComputedStyle(document.querySelector('.importStickyActions')).borderBottomRightRadius)>0`));
+    const footerShot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+    const footerDestination=path.join(directory,`footer-${width}.png`);await fs.writeFile(footerDestination,Buffer.from(footerShot.data,'base64'));captures.push(footerDestination);
   }
   assert.equal(shop.calls.filter(c=>c.method!=='GET').length,0);
   await click('Verifica e continua');await waitFor(`!!document.querySelector('.importConfirmation')`);
@@ -165,6 +200,7 @@ try {
   assert.equal(shop.calls.filter(c=>c.method==='POST'&&c.resource==='orders').length,1);
   const created=shop.records.orders.find(o=>o.id!=='1');
   assert.equal(created.current_state,'10');assert.equal(Number(created.total_paid),235.77);
+  assert.equal(created.id_address_invoice,'355199');assert.notEqual(created.id_address_invoice,created.id_address_delivery);
   assert.equal(created.gift_message,'Consegnare al magazzino — citofono Rossi & figli');
   assert.equal(shop.records.customer_messages[0].private,'1');
   for(const width of [1440,375]){
@@ -191,13 +227,13 @@ try {
   await send('Page.reload');await waitFor(`!!document.querySelector('.nav button[aria-label="Importa ordini"]')`);await click('Importa ordini');
   await waitFor(`!![...document.querySelectorAll('.orderImportPage select option')].find(o=>o.textContent.includes('1384086466143330947'))`);
   const saved=JSON.parse(await fs.readFile(path.join(directory,'order-drafts',(await fs.readdir(path.join(directory,'order-drafts')))[0]),'utf8'));
-  assert.equal(saved.customerId,'314615');assert.equal(saved.invoiceSameAsDelivery,true);assert.equal(saved.invoiceAddressId,'');
+  assert.equal(saved.customerId,'314615');assert.equal(saved.invoiceSameAsDelivery,false);assert.equal(saved.invoiceAddressId,'355199');
   assert.equal(saved.currencyId,'1');assert.equal(saved.languageId,'1');assert.equal(saved.orderStateId,'10');assert.equal(saved.carrierMode,'automatic');assert.equal(saved.carrierId,'');
   assert.equal(saved.delivery.firstName,'ERIC');assert.equal(saved.delivery.lastName,'LAMARGUE');assert.equal(saved.items[0].productId,'613823');
   await setField('Riapri una bozza salvata',saved.id);await waitFor(`!!document.querySelector('.importEditor') && document.querySelector('.importEditor').textContent.includes('Cliente Esempio')`);
   assert.ok(await evaluate(`document.querySelector('.importCsvPreview').textContent.includes('1384086466143330947[0]')`));
   const secondDom=await send('DOM.getDocument');const secondNode=await send('DOM.querySelector',{nodeId:secondDom.root.nodeId,selector:'.importDropzone input[type=file]'});
-  await send('DOM.setFileInputFiles',{nodeId:secondNode.nodeId,files:[path.join(root,'order_1064709047512251875- CARICATO.csv')]});
+  await send('DOM.setFileInputFiles',{nodeId:secondNode.nodeId,files:[path.join(root,'scripts','fixtures','order-sample-fr.csv')]});
   await waitFor(`document.querySelector('.importEditor')?.textContent.includes('Articolo francese di esempio')`);
   assert.equal(await evaluate(` document.querySelector('.importEditor').querySelector('input').value`),'1064709047512251875');
   assert.equal(await evaluate(`[...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Nome e cognome destinatario').querySelector('input').value`),'ERIC LAMARGUE');
@@ -296,7 +332,7 @@ try {
   assert.equal(await evaluate(`!!document.querySelector('.importConfirmation') || !!document.querySelector('.importResult')`),false);
   assert.equal(shop.calls.filter(call=>call.method!=='GET').length,writesBeforeDelete);
   assert.deepEqual(runtimeErrors,[]);assert.equal(shop.calls.filter(c=>c.resource==='configurations'&&c.method!=='GET').length,0);
-  console.log(JSON.stringify({ok:true,checks:['drag & drop reale CSV','rifiuto trascinamento multiplo e file non CSV','sottomenù Carica CSV e Registro con bozza conservata','upload CSV svedese e francese','cliente fisso 314615','nome completo automatico','fatturazione uguale a consegna','paesi automatici','prodotti automatici','note riferimento interno','default Euro e attesa bonifico','corriere automatico o manuale','salvataggio e riapertura','verifica','navigazione','desktop e mobile','creazione completa sul simulatore','conferma separata dalla bozza','modifica dati e verifica scaduta','avanzamento immediato senza vecchio editor','ricevuta con stato effettivo e nuova importazione','errore incerto senza reinvio ordine','ordine parziale completato senza duplicati','ordine eliminato rilevato con letture remote','creazione distinta da verifica prezzi','caso reale 504,60 EUR contro 526,81 EUR','ricontrollo importi senza scritture','recupero con riallineamento prezzi spedizione pagamento','ricevuta operativa distinta da ricalcolo fiscale','eliminazione definitiva e annullamento conferma','voce eliminata assente anche dopo ricarica e tra archiviate','protezione duplicati dopo eliminazione senza scritture remote','sblocco esplicito senza ordini aggiuntivi','importi IVA inclusa separati dagli originali CSV','differenza totali dopo modifiche','rimozione e ripristino registro senza scritture remote','nessuna modifica al negozio reale'],screenshots:captures},null,2));
+  console.log(JSON.stringify({ok:true,checks:['drag & drop reale CSV','rifiuto trascinamento multiplo e file non CSV','sottomenù Carica CSV e Registro con bozza conservata','upload CSV svedese e francese','cliente fisso 314615','nome completo automatico','fatturazione fissa SAS TSG LAB e consegna CSV','paesi automatici','prodotti automatici','note riferimento interno','default Euro e attesa bonifico','corriere automatico o manuale','salvataggio e riapertura','verifica','navigazione','desktop e mobile','creazione completa sul simulatore','conferma separata dalla bozza','modifica dati e verifica scaduta','avanzamento immediato senza vecchio editor','ricevuta con stato effettivo e nuova importazione','errore incerto senza reinvio ordine','ordine parziale completato senza duplicati','ordine eliminato rilevato con letture remote','creazione distinta da verifica prezzi','caso reale 504,60 EUR contro 526,81 EUR','ricontrollo importi senza scritture','recupero con riallineamento prezzi spedizione pagamento','ricevuta operativa distinta da ricalcolo fiscale','eliminazione definitiva e annullamento conferma','voce eliminata assente anche dopo ricarica e tra archiviate','protezione duplicati dopo eliminazione senza scritture remote','sblocco esplicito senza ordini aggiuntivi','importi IVA inclusa separati dagli originali CSV','differenza totali dopo modifiche','rimozione e ripristino registro senza scritture remote','nessuna modifica al negozio reale'],screenshots:captures},null,2));
 }finally{
   socket?.close();browser?.kill();await close(server);await close(fake);
   // Keep the isolated temp directory and screenshots available for visual inspection.

@@ -1184,7 +1184,7 @@ function App() {
         />
       </aside>
 
-      <main className="main">
+      <main className={cx('main', page === 'import' && 'mainImport')}>
         <header className="topbar">
           <div>
             <h1>

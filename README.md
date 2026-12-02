@@ -12,6 +12,14 @@ Nel pannello PrestaShop abilita **Parametri Avanzati > Webservice** e crea una c
 
 ## Configurazione dalla web app
 
+Per aggiornare tramite GitHub seguire [AGGIORNAMENTO.md](AGGIORNAMENTO.md):
+la procedura protetta Alpine `scripts/update-safe.mjs` separa i dati dal clone
+con `APP_DATA_DIR`, salva backup verificati e confronta i checksum prima/dopo
+pull e build. Template prodotti, gruppi e intero registro `order-import-jobs/`
+restano nella directory esterna, mantenendo recuperi e protezione dai duplicati.
+La guida include il primo avvio dello script prima del pull e il ripristino
+del codice precedente. Le credenziali non vengono stampate né pubblicate.
+
 Apri la pagina e usa il pannello **Impostazioni** per inserire:
 
 - URL negozio
@@ -99,9 +107,10 @@ queste ultime sono considerate una sola volta per ordine.
 La bozza consente di:
 
 - associare automaticamente tutti gli ordini al cliente PrestaShop fisso **314615**, leggendone i dati dal negozio;
-- usare un solo nuovo indirizzo dal CSV, identico per consegna e fatturazione e collegato al cliente 314615;
+- usare un nuovo indirizzo di consegna dal CSV e riutilizzare sempre l'indirizzo di fatturazione PrestaShop **355199** di **SAS TSG LAB**, entrambi collegati al cliente 314615;
 - precompilare un campo unico **Nome e cognome destinatario** da `beneficiary_name`, lasciandolo modificabile;
 - caricare automaticamente ogni prodotto usando direttamente `item_identifier` come ID PrestaShop, indicando l'eventuale ID combinazione;
+- leggere la disponibilità da `stock_availables` e confrontarla con la quantità complessiva richiesta per prodotto/combinazione;
 - riconoscere automaticamente i codici paese CSV supportati, inclusi `FRA` e `SWE`, lasciando gli altri da confermare nel menu;
 - modificare quantità, prezzi IVA inclusa e spedizione; Euro e stato attesa bonifico sono precompilati leggendo gli ID del negozio, restando modificabili;
 - usare Italiano come lingua predefinita (risolta dal codice `it` attivo), modificandola se necessario, e scegliere il corriere manuale oppure **Automatico PrestaShop (da determinare)**;
@@ -112,6 +121,18 @@ La bozza consente di:
 `order_reference` resta un riferimento interno di origine: è conservato nella
 bozza e nell'anteprima delle note interne, insieme a `comments`. Non è il
 riferimento ordine PrestaShop, che verrà generato dal negozio alla creazione.
+
+In **Articoli e prezzi** la disponibilità viene letta al caricamento del CSV,
+con **Verifica disponibilità** e durante la verifica prima della conferma.
+Mostra quantità disponibile, richiesta complessiva nell'ordine e ora del
+controllo, distinguendo prodotto disponibile, scorte insufficienti, esaurito,
+prodotto non attivo/non ordinabile e lettura non verificata. Per combinazioni
+si usa solo quella selezionata; le righe duplicate sommano le quantità richieste.
+La lettura usa il contesto negozio e, per scorte condivise, l'associazione
+restituita dal prodotto. La chiave deve avere **stock_availables: GET**:
+senza permesso o in caso di errore appare un avviso, mai una falsa quantità zero.
+Il controllo è informativo: non riserva scorte, non le modifica e non aggiunge
+blocchi alla creazione; l'ordinabilità effettiva resta gestita da PrestaShop.
 Nome e cognome sono visualizzati su un'unica riga; per i campi tecnici
 dell'indirizzo la prima parola viene usata come nome e le restanti come
 cognome, mantenendo sempre il nome completo originale. Il salvataggio e la
@@ -247,11 +268,35 @@ alcuna operazione bancaria o sul gateway.
 Il modulo di bonifico viene ricavato dall'ordine più recente fra quelli con
 `ps_wirepayment` e `bankwire`, evitando di scegliere un modulo dismesso solo
 perché compare negli ordini storici. Anche le bozze precedenti vengono aggiornate.
-Il flusso crea un indirizzo per entrambe le
-destinazioni, il carrello e prezzi specifici limitati a quel carrello, poi
+Il flusso crea l'indirizzo di consegna dal CSV e riutilizza per la fatturazione
+l'indirizzo **355199**: SAS TSG LAB, 8 RUE DU SENTIER, 75002 PARIS, Francia,
++33632434017. Lo verifica in lettura prima della creazione: deve essere attivo,
+appartenere al cliente 314615 e corrispondere ai dati previsti. Non crea né
+modifica l'indirizzo fisso. Bozze precedenti riaperte adottano la nuova regola;
+le importazioni già avviate mantengono gli indirizzi salvati nel loro registro
+durante il recupero. Gli ordini già creati non vengono aggiornati retroattivamente.
+L'IVA continua a essere calcolata in base alla destinazione di consegna; sullo
+shop è stata verificata `PS_TAX_ADDRESS_TYPE=id_address_delivery`.
+Il flusso crea poi il carrello e prezzi specifici limitati a quel carrello, poi
 l'ordine, lo stato finale e una nota privata con riferimento e data origine.
+Per i nuovi indirizzi di consegna il numero del CSV viene salvato solo in
+`phone`; `phone_mobile` resta vuoto, per compatibilità con l'elenco ordini
+esterno. Le importazioni già avviate conservano il precedente campo mobile
+durante il recupero; gli indirizzi esistenti non vengono modificati.
 I prezzi di catalogo e la configurazione globale del negozio restano invariati.
 Il totale `Rounded` non viene applicato automaticamente.
+Nella bozza, **Arrotondamento smart → Applica arrotondamento CSV** porta i prezzi
+unitari IVA inclusa a importi interi e assegna alla spedizione la differenza
+necessaria per raggiungere esattamente il totale `Rounded`. Tiene conto delle
+quantità e mantiene lo stesso prezzo per righe dello stesso prodotto e
+combinazione. Se gli arrotondamenti più vicini supererebbero il totale, limita
+quelli verso l'alto; non rende gratuiti prodotti a pagamento. Se il target non
+è un numero intero o è troppo basso per queste quantità, mostra un errore senza
+cambiare prezzi. **Annulla arrotondamento** ripristina gli importi precedenti.
+Una modifica manuale a prezzi, articoli o spedizione annulla lo stato applicato;
+puoi applicarlo nuovamente ai nuovi importi. IVA e imponibili vengono ricalcolati,
+mentre dati originali CSV e confronto restano disponibili. La conferma evidenzia
+l'arrotondamento scelto; ordine e pagamento seguono il totale della bozza.
 
 Il campo **Messaggio ordine**, nella sezione Spedizione e dati ordine, è
 precompilato con il riferimento CSV e modificabile prima della conferma.
@@ -283,6 +328,11 @@ La sezione **Importa ordini** ha due sottovoci: **Carica CSV** e
 **Registro importazioni**. Cambiare vista conserva la bozza aperta.
 L'intera area di caricamento accetta un singolo CSV trascinato dal computer
 oppure selezionato con un clic; durante il trascinamento viene evidenziata.
+Una volta caricato, l'area si compatta mostrando il file e **Sostituisci CSV**;
+continua ad accettare il trascinamento e mantiene la conferma sulle modifiche
+non salvate. Durante la modifica della bozza, totale e comandi di salvataggio
+e verifica restano visibili in una barra inferiore; su schermi molto bassi
+la barra torna nel flusso della pagina per non coprire i campi.
 **Archivia** nasconde una voce; **Mostra anche voci archiviate → Ripristina** la
 rende nuovamente visibile. I dati di recupero e il blocco dei duplicati sono
 conservati. Queste azioni non inviano scritture a PrestaShop e sono bloccate
@@ -365,7 +415,7 @@ eventuali date inserite esplicitamente nel modulo di ricerca.
 
 ## Anteprima prodotti da CSV
 
-Se nella root è presente `templates_export.csv`, la ricerca del prodotto destinazione mostra suggerimenti immediati mentre digiti.
+Se nella directory dati (`APP_DATA_DIR`, oppure la root nelle installazioni precedenti) è presente `templates_export.csv`, la ricerca del prodotto destinazione mostra suggerimenti immediati mentre digiti.
 
 Dalla sezione **Risultati rapidi prodotti** nelle Impostazioni puoi:
 

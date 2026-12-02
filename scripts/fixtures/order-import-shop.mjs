@@ -3,15 +3,18 @@ import { XMLBuilder, XMLParser } from 'fast-xml-parser';
 const builder=new XMLBuilder({ignoreAttributes:false,suppressBooleanAttributes:false});
 const parser=new XMLParser({ignoreAttributes:false,parseTagValue:false});
 const array=v=>v==null?[]:Array.isArray(v)?v:[v];
-const singular={addresses:'address',countries:'country',currencies:'currency',order_states:'order_state',order_histories:'order_history',order_details:'order_detail',order_carriers:'order_carrier',order_payments:'order_payment',order_invoices:'order_invoice',order_slip:'order_slip',specific_prices:'specific_price',customer_threads:'customer_thread',customer_messages:'customer_message',tax_rules:'tax_rule',tax_rule_groups:'tax_rule_group',taxes:'tax'};
+const singular={addresses:'address',countries:'country',currencies:'currency',order_states:'order_state',order_histories:'order_history',order_details:'order_detail',order_carriers:'order_carrier',order_payments:'order_payment',order_invoices:'order_invoice',order_slip:'order_slip',specific_prices:'specific_price',customer_threads:'customer_thread',customer_messages:'customer_message',tax_rules:'tax_rule',tax_rule_groups:'tax_rule_group',taxes:'tax',stock_availables:'stock_available'};
+
+export const createInvoiceAddressFixture=()=>({id:'355199',id_customer:'314615',id_country:'8',id_state:'0',firstname:'SAS TSG',lastname:'LAB',address1:'8 RUE DU SENTIER',address2:'',postcode:'75002',city:'PARIS',phone:'+33632434017',deleted:'0',alias:'STOCKLY'});
 
 export function createImportShopFixture() {
   const records={
     customers:[{id:'314615',firstname:'Cliente',lastname:'Esempio',email:'cliente@example.test',active:'1',deleted:'0',id_shop:'1',secure_key:'0123456789abcdef0123456789abcdef'}],
-    addresses:[],carts:[],specific_prices:[],order_histories:[],order_details:[],order_carriers:[],order_payments:[],order_invoices:[],order_slip:[],customer_threads:[],customer_messages:[],combinations:[],
+    addresses:[createInvoiceAddressFixture()],carts:[],specific_prices:[],order_histories:[],order_details:[],order_carriers:[],order_payments:[],order_invoices:[],order_slip:[],customer_threads:[],customer_messages:[],combinations:[],
     countries:[{id:'18',name:{language:'Svezia'},iso_code:'SE',active:'1',contains_states:'0'},{id:'8',name:{language:'Francia'},iso_code:'FR',active:'1',contains_states:'0'}],
     states:[],currencies:[{id:'1',name:'Euro',iso_code:'EUR',active:'1'}],languages:[{id:'1',name:'Italiano',iso_code:'it',active:'1'}],
-    products:[{id:'613823',reference:'SKU613823',name:{language:'Articolo di esempio'},active:'1',id_tax_rules_group:'28',customizable:'0',is_virtual:'0'},{id:'612930',reference:'SKU612930',name:{language:'Articolo francese di esempio'},active:'1',id_tax_rules_group:'28',customizable:'0',is_virtual:'0'}],
+    stock_availables:[{id:'901',id_product:'613823',id_product_attribute:'0',id_shop:'1',id_shop_group:'0',quantity:'6',out_of_stock:'0'},{id:'902',id_product:'612930',id_product_attribute:'0',id_shop:'1',id_shop_group:'0',quantity:'3',out_of_stock:'2'}],
+    products:[{id:'613823',reference:'SKU613823',name:{language:'Articolo di esempio'},active:'1',available_for_order:'1',id_tax_rules_group:'28',customizable:'0',is_virtual:'0'},{id:'612930',reference:'SKU612930',name:{language:'Articolo francese di esempio'},active:'1',available_for_order:'1',id_tax_rules_group:'28',customizable:'0',is_virtual:'0'}],
     carriers:[{id:'2',name:'Corriere esempio',active:'1',deleted:'0',id_tax_rules_group:'28'}],
     order_states:[{id:'12',name:{language:'Pagamento accettato'},paid:'1',logable:'1',invoice:'0'},{id:'10',name:{language:'In attesa di pagamento con bonifico bancario'},paid:'0',logable:'0',invoice:'0'},{id:'3',name:{language:'In preparazione'},invoice:'0'}],
     configurations:[{id:'127',name:'PS_OS_BANKWIRE',value:'10'},{id:'129',name:'PS_OS_WS_PAYMENT',value:'12'},{id:'28',name:'PS_TAX',value:'1'},{id:'50',name:'PS_CARRIER_DEFAULT',value:'-1'}],
@@ -40,6 +43,7 @@ export function createImportShopFixture() {
     if(!records[resource])return respond(res,{errors:{error:'Unknown resource'}},404);
     let response;
     if(req.method==='GET'){
+      if(disabled.has(`${resource}:get`))return respond(res,{errors:{error:'Permission denied'}},403);
       if(resourceId){const row=records[resource].find(r=>String(r.id)===resourceId);return row?respond(res,{[entityName]:row}):respond(res,{errors:{error:'Not found'}},404);}
       let found=[...records[resource]];
       for(const [key,value]of url.searchParams){const match=key.match(/^filter\[(.+)\]$/);if(!match)continue;const needle=value.replace(/^%?\[/,'').replace(/\]%?$/,'');found=found.filter(row=>needle.split('|').includes(String(row[match[1]]??'')));}

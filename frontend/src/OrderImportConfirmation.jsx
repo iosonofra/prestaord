@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowLeft, ShoppingCart, ClipboardCheck } from 'lucide-react';
 import { importAmount } from '../../shared/order-import-pricing.js';
 import OrderImportTotals from './OrderImportTotals.jsx';
+import { IMPORT_INVOICE_ADDRESS } from '../../shared/order-import-model.js';
 
 export default function OrderImportConfirmation({draft,totals,validation,options,price,currency,confirmed,onConfirm,onEdit,onCreate,onRecheck,busy,expired}) {
   const stateName=options.order_states.find(option=>option.id===draft.orderStateId)?.name||`Stato ${draft.orderStateId}`;
@@ -9,10 +10,12 @@ export default function OrderImportConfirmation({draft,totals,validation,options
   return <>
     <div><h2>Conferma l’ordine</h2><p>Controlla destinatario, articoli e totale. L’ordine verrà creato solo dopo la tua conferma.</p></div>
     <div className="importConfirmationSummary">
-      <section><h3>Consegna e fatturazione</h3><p><strong>{draft.delivery.fullName}</strong><br/>{[draft.delivery.address1,draft.delivery.address2].filter(Boolean).join(' · ')}<br/>{draft.delivery.postcode} {draft.delivery.city} · {country}</p></section>
+      <section><h3>Consegna</h3><p><strong>{draft.delivery.fullName}</strong><br/>{[draft.delivery.address1,draft.delivery.address2].filter(Boolean).join(' · ')}<br/>{draft.delivery.postcode} {draft.delivery.city} · {country}</p></section>
+      <section><h3>Fatturazione</h3><p><strong>{IMPORT_INVOICE_ADDRESS.fullName}</strong><br/>{IMPORT_INVOICE_ADDRESS.address1}<br/>{IMPORT_INVOICE_ADDRESS.postcode} {IMPORT_INVOICE_ADDRESS.city} · {IMPORT_INVOICE_ADDRESS.country}<br/>{IMPORT_INVOICE_ADDRESS.phone}</p></section>
       <section><h3>Intestazione ordine</h3><p>Cliente: {draft.customerName||'Cliente importazioni'} · ID {draft.customerId}<br/>Stato finale: <strong>{stateName}</strong><br/>Corriere: {draft.carrierMode==='automatic'?'Assegnato da PrestaShop':options.carriers.find(option=>option.id===draft.carrierId)?.name||draft.carrierId}</p></section>
     </div>
     <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}><strong>Messaggio ordine:</strong> {draft.orderMessage || 'Nessun messaggio'}</p>
+    {draft.rounding?.mode==='whole'?<p>Arrotondamento CSV applicato: prodotti e spedizione IVA inclusa con importi interi.</p>:null}
     <ul className="importConfirmationItems">{draft.items.map((row,index)=><li key={index}><span><strong>{row.name||`Prodotto ${row.productId}`}</strong><small>{row.quantity} × {price(importAmount(row.priceIncl))} IVA inclusa</small></span><strong>{price(importAmount(row.priceIncl)*Number(row.quantity))}</strong></li>)}</ul>
     <OrderImportTotals totals={totals} sourceAmounts={draft.sourceAmounts} sourceTotal={draft.sourceTotal} sourceRounded={draft.sourceRounded} currency={currency} collapseSource/>
     <p className="importPaymentNotice">Alla creazione PrestaShop registra il pagamento e può inviare notifiche iniziali. Al termine viene applicato lo stato <strong>{stateName}</strong>.</p>

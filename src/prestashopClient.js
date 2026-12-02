@@ -150,10 +150,11 @@ function wait(milliseconds) {
 }
 
 export class PrestashopClient {
-  constructor({ baseUrl, apiKey, languageId = 1 }) {
+  constructor({ baseUrl, apiKey, languageId = 1, shopId = '' }) {
     this.baseUrl = cleanBaseUrl(baseUrl);
     this.apiKey = apiKey;
     this.languageId = languageId;
+    this.shopId = String(shopId || '');
     this.orderStatePageCache = new Map();
 
     if (!this.baseUrl || !this.apiKey) {

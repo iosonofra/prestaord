@@ -1,0 +1,4 @@
+order_reference;item_identifier;quantity;submission_date;beneficiary_name;address_line_1;address_line_2;phone_number;comments;zip_code;city;state;country_alpha3;item_unit_price_excluding_taxes;item_unit_price_including_taxes;shipping_price_excluding_taxes;shipping_price_including_taxes
+1384086466143330947[0];613823;1;2026-01-01;ANTON STEFAN EXEMPEL;1 VIA ESEMPIO;;+46700000000;;53155;LIDKOPING;;SWE;217.57;217.57;18.20;18.20
+Total;235.77
+Rounded;236.00

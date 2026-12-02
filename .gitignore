@@ -4,6 +4,8 @@ node_modules/
 .env
 app-config.json
 order-cache.json
+product-canonical-groups.json
+templates_export.csv
 
 backups/
 logs/
@@ -13,3 +15,4 @@ logs/
 dist/
 order-drafts/
 order-import-jobs/
+.npm/

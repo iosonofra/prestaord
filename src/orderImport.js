@@ -2,7 +2,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { applyImportedTax, importTotals } from '../shared/order-import-pricing.js';
-import { normalizeImportDraft, IMPORT_CUSTOMER_ID, CSV_COUNTRY_ISO2, buildImportNotes } from '../shared/order-import-model.js';
+import { normalizeImportDraft, IMPORT_CUSTOMER_ID, IMPORT_INVOICE_ADDRESS, CSV_COUNTRY_ISO2, buildImportNotes } from '../shared/order-import-model.js';
+import { verifyImportInvoiceAddress } from './orderImportBilling.js';
+import { hasAppliedCsvRounding } from '../shared/order-import-rounding.js';
+import { readImportStock } from './orderImportStock.js';
+import { importStockPresentation } from '../shared/order-import-stock.js';
 import { resolveDestinationTaxes } from './orderImportTax.js';
 import { getImportStatePlan } from './orderImportState.js';
 import { createOrderImportWorkflow } from './orderImportWorkflow.js';
@@ -70,7 +74,8 @@ export function validateOrderDraft(draft) {
   if (!draft || typeof draft !== 'object' || Array.isArray(draft)) return { errors: ['Bozza non valida.'] };
   draft = applyImportedTax(draft);
   if (String(draft.customerId) !== IMPORT_CUSTOMER_ID) errors.push(`L’ordine deve essere collegato al cliente ${IMPORT_CUSTOMER_ID}.`);
-  if (draft.invoiceSameAsDelivery !== true || draft.deliveryMode !== 'csv' || draft.invoiceAddressId || draft.deliveryAddressId) errors.push('Fatturazione e consegna devono usare lo stesso nuovo indirizzo del CSV.');
+  if (draft.invoiceSameAsDelivery !== false || String(draft.invoiceAddressId)!==IMPORT_INVOICE_ADDRESS.id) errors.push(`La fatturazione deve usare l’indirizzo fisso ${IMPORT_INVOICE_ADDRESS.id} di SAS TSG LAB.`);
+  if (draft.deliveryMode !== 'csv' || draft.deliveryAddressId) errors.push('La consegna deve usare un nuovo indirizzo dal CSV.');
   for (const [key, name] of Object.entries({ currencyId: 'valuta', languageId: 'lingua', orderStateId: 'stato iniziale' })) if (!id(draft[key])) errors.push(`Seleziona ${name}.`);
   if (draft.carrierMode !== 'automatic' && !id(draft.carrierId)) errors.push('Seleziona un corriere oppure Automatico PrestaShop.');
   if (!String(draft.payment || '').trim()) errors.push('Indica il metodo di pagamento.');
@@ -98,13 +103,17 @@ export function validateOrderDraft(draft) {
   const totals = importTotals(draft);
   const total = totals?.total ?? NaN;
   if (!Number.isFinite(total)) errors.push('Totale ordine non valido.');
-  const warnings = ['I prezzi IVA inclusa del CSV restano invariati. L’imponibile è scorporato con le regole fiscali PrestaShop di ciascun prodotto per paese, provincia e CAP. Questa verifica non crea ordini.'];
-  if(totals&&!totals.taxComplete)warnings.push(totals.productsExcl!=null&&draft.carrierMode==='automatic'?'L’IVA della spedizione sarà determinata dal corriere assegnato durante la creazione. Il totale lordo del CSV resta invariato.':'Riepilogo imposte incompleto: aggiorna i dati fiscali prima di procedere.');
+  if(draft.rounding&&!hasAppliedCsvRounding(draft))errors.push('I prezzi sono cambiati dopo l’arrotondamento CSV: applicalo nuovamente o annullalo prima di procedere.');
+  const warnings = ['Verranno usati i prezzi IVA inclusa della bozza. L’imponibile è scorporato con le regole fiscali PrestaShop di ciascun prodotto per paese, provincia e CAP. Questa verifica non crea ordini.'];
+  if(totals&&!totals.taxComplete)warnings.push(totals.productsExcl!=null&&draft.carrierMode==='automatic'?'L’IVA della spedizione sarà determinata dal corriere assegnato durante la creazione. Il totale lordo della bozza resta invariato.':'Riepilogo imposte incompleto: aggiorna i dati fiscali prima di procedere.');
   if (draft.carrierMode === 'automatic') warnings.push('Corriere automatico da determinare: la scelta richiede il calcolo delle opzioni di consegna sul carrello PrestaShop. Nessun carrello è stato creato e la compatibilità del corriere non è ancora verificata.');
   const statePlan=getImportStatePlan(draft);
   if(statePlan.requiresTransition)warnings.push(`Flusso ordini interni: creazione nello stato ${statePlan.initialStateId}, poi cambio allo stato ${statePlan.targetStateId}. Il pagamento registrato e le eventuali email iniziali restano invariati. In caso di errore si recupera l’ordine esistente.`);
   if (draft.sourceTotal !== '' && Number.isFinite(amount(draft.sourceTotal)) && Math.abs(total - amount(draft.sourceTotal)) > 0.005) warnings.push('Il totale modificato differisce dal totale originale del CSV.');
   if (draft.sourceRounded !== '' && Number.isFinite(amount(draft.sourceRounded)) && Math.abs(total - amount(draft.sourceRounded)) > 0.005) warnings.push(`Il totale arrotondato del CSV (${draft.sourceRounded}) non viene applicato automaticamente.`);
+  const stockWarnings=new Set();
+  for(const item of draft.items||[])if(item?.stockInfo){const stock=importStockPresentation(draft,item);if(stock.kind!=='available')stockWarnings.add(`Prodotto ${item.productId}: ${stock.label.toLowerCase()}${stock.quantity!=null?` (${stock.quantity} disponibili, ${stock.requested} richiesti)`:''}.`);}
+  warnings.push(...stockWarnings);
   return { errors, warnings, statePlan, totals: !Number.isFinite(total) || errors.some((e) => /prezzi|quantità|spedizione|articoli/.test(e)) ? null : totals };
 }
 
@@ -169,27 +178,38 @@ export async function resolveImportDraft(input, client) {
   if(!draft.payment)draft.payment=defaults.payment;
   if(!draft.paymentModule||['bankwire','ps_wirepayment'].includes(draft.paymentModule))draft.paymentModule=defaults.paymentModule||draft.paymentModule||'';
   draft.shopDefaults=defaults;
+  draft.invoiceAddress=null;
+  try {draft.invoiceAddress=await verifyImportInvoiceAddress(client);}
+  catch {lookupIssues.push(`Indirizzo di fatturazione ${IMPORT_INVOICE_ADDRESS.id} non disponibile o diverso dai dati previsti di SAS TSG LAB. Verificalo su PrestaShop.`);}
   draft.customerName = ''; draft.customerEmail = '';
+  draft.shopId=String(client.shopId||'');
   try {
     const customer = await client.get('customers', IMPORT_CUSTOMER_ID);
     if (!customer || txt(customer.id) !== IMPORT_CUSTOMER_ID || txt(customer.deleted) === '1' || txt(customer.active) !== '1') throw new Error();
     const view = customerView(customer);
     draft.customerName = view.name; draft.customerEmail = view.email;
+    draft.shopId=String(client.shopId||txt(customer.id_shop)||'1');
   } catch { lookupIssues.push(`Cliente ${IMPORT_CUSTOMER_ID} non disponibile: verifica il collegamento PrestaShop.`); }
   const uniqueIds = [...new Set(draft.items.map((row) => row?.productId).filter(id))];
-  const products = new Map(); let cursor = 0;
+  const products = new Map(); const rawProducts=new Map(); let cursor = 0;
   await Promise.all(Array.from({length:Math.min(4,uniqueIds.length)}, async () => {
     while(cursor < uniqueIds.length) {
       const productId = uniqueIds[cursor++];
       try {
-        const product = await client.get('products', productId);
+        const product = await client.get('products', productId,{params:{id_shop:draft.shopId||'1'}});
         if (!product || txt(product.id) !== productId) throw new Error();
+        rawProducts.set(productId,product);
         products.set(productId, { name:label(product.name), reference:txt(product.reference), active:txt(product.active), taxRulesGroupId:txt(product.id_tax_rules_group), ecotax:txt(product.ecotax), combinationIds:arr(product.associations?.combinations?.combination).map((row)=>txt(row.id)) });
+        products.get(productId).availableForOrder=txt(product.available_for_order);
         if(txt(product.active)!=='1') lookupIssues.push(`Prodotto ${productId} non attivo.`);
       } catch { lookupIssues.push(`Impossibile caricare il prodotto ${productId}. Controlla l’ID e riprova.`); }
     }
   }));
-  draft.items = draft.items.map((row) => row && typeof row === 'object' ? {...row,name:'',reference:'',combinationIds:[],taxRulesGroupId:'',ecotax:'',...products.get(row.productId)} : row);
+  draft.items = draft.items.map((row) => row && typeof row === 'object' ? {...row,name:'',reference:'',combinationIds:[],taxRulesGroupId:'',ecotax:'',active:'',availableForOrder:'',...products.get(row.productId)} : row);
+  const stockCache=new Map();let stockCursor=0;
+  const uniqueStocks=[...new Map(draft.items.filter(row=>row&&rawProducts.has(row.productId)).map(row=>[`${row.productId}:${row.productAttributeId}`,row])).entries()];
+  await Promise.all(Array.from({length:Math.min(4,uniqueStocks.length)},async()=>{while(stockCursor<uniqueStocks.length){const [key,row]=uniqueStocks[stockCursor++];stockCache.set(key,await readImportStock(client,rawProducts.get(row.productId),row.productAttributeId,draft.shopId));}}));
+  draft.items=draft.items.map(row=>row&&typeof row==='object'?{...row,stockInfo:stockCache.get(`${row.productId}:${row.productAttributeId}`)||null}:row);
   if (!draft.delivery.countryId) {
     const iso = CSV_COUNTRY_ISO2[String(draft.delivery.countryAlpha3 || '').toUpperCase()];
     if (iso) {

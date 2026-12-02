@@ -1,5 +1,5 @@
 import { xmlText as text } from '../shared/prestashop-xml.js';
-import { IMPORT_CUSTOMER_ID } from '../shared/order-import-model.js';
+import { IMPORT_CUSTOMER_ID, jobInvoiceAddressId } from '../shared/order-import-model.js';
 
 const fail=message=>Object.assign(new Error(message),{statusCode:409});
 const matchesAmounts=(order,target)=>Object.entries(target).every(([key,value])=>text(order[key])!==''&&Number.isFinite(Number(text(order[key])))&&Math.abs(Number(text(order[key]))-Number(value))<0.0000011);
@@ -16,7 +16,7 @@ export async function repairImportedOrderMetadata({client,job,order,list,writabl
   }
   const journal=job.reconciliation?.operations?.[`orders:${job.ids.orderId}`];
   if(!savedReference||!journal?.target||!['prepared','verified'].includes(journal.status))throw fail('Riferimento o tracking mancanti: dati storici insufficienti per il recupero automatico.');
-  if(text(order.id)!==job.ids.orderId||text(order.id_cart)!==job.ids.cartId||text(order.id_customer)!==IMPORT_CUSTOMER_ID||text(order.id_address_delivery)!==job.ids.addressId||text(order.id_address_invoice)!==job.ids.addressId||text(order.id_currency)!==String(job.draft.currencyId)||!matchesAmounts(order,journal.target))throw fail('Il recupero dei dati è bloccato: ordine o importi diversi dal punto salvato.');
+  if(text(order.id)!==job.ids.orderId||text(order.id_cart)!==job.ids.cartId||text(order.id_customer)!==IMPORT_CUSTOMER_ID||text(order.id_address_delivery)!==job.ids.addressId||text(order.id_address_invoice)!==jobInvoiceAddressId(job)||text(order.id_currency)!==String(job.draft.currencyId)||!matchesAmounts(order,journal.target))throw fail('Il recupero dei dati è bloccato: ordine o importi diversi dal punto salvato.');
   if(text(order.reference)&&text(order.reference)!==savedReference)throw fail('Il riferimento ordine è stato modificato: recupero automatico interrotto.');
   const [linked,collision,payments,invoices,slips,carriers]=await Promise.all([
     list(client,'orders','order',{'filter[id_cart]':`[${job.ids.cartId}]`}),

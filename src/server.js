@@ -1023,6 +1023,7 @@ async function getClient() {
     baseUrl: config.baseUrl,
     apiKey: config.apiKey,
     languageId: config.languageId,
+    shopId: config.shopId,
   });
 }
 

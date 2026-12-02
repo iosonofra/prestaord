@@ -1,4 +1,4 @@
-import { IMPORT_CUSTOMER_ID } from '../shared/order-import-model.js';
+import { IMPORT_CUSTOMER_ID, jobInvoiceAddressId } from '../shared/order-import-model.js';
 import { importAmount, importTotals } from '../shared/order-import-pricing.js';
 import { checkImportedAmounts } from '../shared/order-import-check.js';
 import { xmlText } from '../shared/prestashop-xml.js';
@@ -27,7 +27,7 @@ export async function reconcileImportedAmounts({client,job,draft,rows,list,writa
       list(client,'orders','order',{'filter[reference]':`[${reference}]`,display:'[id,id_cart]'}),
       list(client,'order_payments','order_payment',{'filter[order_reference]':`[${reference}]`}),
     ]);
-    for(const [field,expected] of [['id',orderId],['id_cart',job.ids.cartId],['id_customer',IMPORT_CUSTOMER_ID],['reference',reference],['id_currency',draft.currencyId],['id_address_delivery',job.ids.addressId],['id_address_invoice',job.ids.addressId]])if(text(order?.[field])!==String(expected))throw fail(`Il campo ordine ${field} è cambiato: atteso ${expected}, rilevato ${text(order?.[field])||'vuoto'}. Riconciliazione interrotta.`);
+    for(const [field,expected] of [['id',orderId],['id_cart',job.ids.cartId],['id_customer',IMPORT_CUSTOMER_ID],['reference',reference],['id_currency',draft.currencyId],['id_address_delivery',job.ids.addressId],['id_address_invoice',jobInvoiceAddressId(job)]])if(text(order?.[field])!==String(expected))throw fail(`Il campo ordine ${field} è cambiato: atteso ${expected}, rilevato ${text(order?.[field])||'vuoto'}. Riconciliazione interrotta.`);
     if(!same(order.conversion_rate,'1'))throw fail('Tasso di conversione ordine cambiato: riconciliazione interrotta.');
     if(!['bankwire','ps_wirepayment'].includes(text(order.module)))throw fail('La riconciliazione operativa è limitata agli ordini interni con bonifico bancario.');
     if(!/^\d+$/.test(text(order.invoice_number)))throw fail('Stato fatturazione non verificabile: riconciliazione interrotta.');
