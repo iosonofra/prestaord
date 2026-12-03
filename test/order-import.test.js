@@ -122,7 +122,7 @@ test('risoluzione automatica del CSV francese, letture deduplicate e errori recu
   const french=await fs.readFile(new URL('../scripts/fixtures/order-sample-fr.csv',import.meta.url),'utf8');
   const calls=[];
   const client={
-    async get(resource,id){calls.push(`${resource}/${id}`);return resource==='addresses'?createInvoiceAddressFixture():resource==='countries'?{id,iso_code:'FR',active:1}:resource==='customers'?{id,active:1,firstname:'Cliente',lastname:'Importazione'}:{id,active:1,id_tax_rules_group:0,name:{language:{'#text':'Prodotto reale'}},reference:'SKU',associations:{}};},
+    async get(resource,id,options){calls.push(`${resource}/${id}${options?.params?.['price[console_catalog_incl][use_tax]']?'?price':''}`);return resource==='addresses'?createInvoiceAddressFixture():resource==='countries'?{id,iso_code:'FR',active:1}:resource==='customers'?{id,active:1,firstname:'Cliente',lastname:'Importazione'}:{id,active:1,id_tax_rules_group:0,name:{language:{'#text':'Prodotto reale'}},reference:'SKU',associations:{}};},
     async request(resource){calls.push(resource);const data={countries:{country:{id:8,iso_code:'FR',active:1}},currencies:{currency:{id:1,iso_code:'EUR',active:1}},languages:{language:{id:1,iso_code:'it',active:1}},configurations:{configuration:[{name:'PS_OS_BANKWIRE',value:'10'},{name:'PS_CARRIER_DEFAULT',value:'-1'},{name:'PS_OS_WS_PAYMENT',value:'12'}]},order_states:{order_state:{id:10,name:{language:'In attesa di pagamento con bonifico bancario'}}}};return {prestashop:{[resource]:data[resource]||{}}};},
   };
   const result=await resolveImportDraft(parseOrderCsv(french),client);

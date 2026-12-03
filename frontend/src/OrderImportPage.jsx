@@ -9,6 +9,7 @@ import OrderImportCsvPreview from './OrderImportCsvPreview.jsx';
 import OrderImportConfirmation from './OrderImportConfirmation.jsx';
 import OrderImportResult from './OrderImportResult.jsx';
 import OrderImportStock from './OrderImportStock.jsx';
+import OrderImportCatalogPrice from './OrderImportCatalogPrice.jsx';
 
 const emptyOptions = { countries: [], states: [], currencies: [], languages: [], carriers: [], order_states: [] };
 function Input({ label, value, onChange, ...props }) {
@@ -282,12 +283,12 @@ export default function OrderImportPage({ request }) {
         <p>{draft.invoiceAddress?`Indirizzo PrestaShop verificato · ID ${draft.invoiceAddressId}`:'Indirizzo da verificare su PrestaShop prima della creazione.'}</p>
       </section>
       </div>
-      <section className="panel importProducts"><div className="panelHeader"><div><h2>Articoli e prezzi</h2><p>Controlla quantità e prezzi IVA inclusa. Le imposte saranno calcolate per la destinazione.</p></div><Button icon={RefreshCw} onClick={reloadDetails}>Verifica disponibilità</Button></div>
+      <section className="panel importProducts"><div className="panelHeader"><div><h2>Articoli e prezzi</h2><p>Controlla quantità e prezzi IVA inclusa. Le imposte saranno calcolate per la destinazione.</p></div><Button icon={RefreshCw} onClick={reloadDetails}>Aggiorna prezzi e disponibilità</Button></div>
         {draft.items.map((row,index)=><div className="importItem" key={index}><h3>Articolo {index+1}{row.name?` · ${row.name}`:''}</h3><div className="importFormGrid importProductFields">
           <Input label="ID prodotto PrestaShop (item_identifier)" value={row.identifier} inputMode="numeric" onChange={(v)=>item(index,{identifier:v,name:'',reference:'',combinationIds:[]})}/>
           <Input label="Quantità" value={row.quantity} type="number" min="1" step="1" onChange={(v)=>item(index,{quantity:v})}/>
           <Input label="Prezzo unitario IVA inclusa" value={row.priceIncl} inputMode="decimal" onChange={(v)=>item(index,{priceIncl:v})}/>
-        </div><OrderImportStock draft={draft} item={row}/><details className="importTechnicalDetails"><summary>Combinazione e dettaglio IVA</summary><div className="importFormGrid">
+        </div><OrderImportCatalogPrice draft={draft} item={row} currency={currency}/><OrderImportStock draft={draft} item={row}/><details className="importTechnicalDetails"><summary>Combinazione e dettaglio IVA</summary><div className="importFormGrid">
           <Input label="ID combinazione (0 se assente)" value={row.productAttributeId} inputMode="numeric" onChange={(v)=>item(index,{productAttributeId:v})}/>
           <Input label="Prezzo unitario IVA esclusa (destinazione)" value={netDisplay(row.priceExcl)} placeholder="IVA da verificare" readOnly/>
           <Input label="Aliquota IVA prodotto" value={row.taxRate==null?'Da verificare su PrestaShop':`${row.taxRate}%`} readOnly/>

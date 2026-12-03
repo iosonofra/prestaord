@@ -103,16 +103,17 @@ try {
   assert.equal(await evaluate(` [...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Corriere').querySelector('select').value`),'auto');
   assert.equal(await evaluate(` [...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Metodo di pagamento richiesto').querySelector('input').value`),'Bonifico bancario');
   assert.ok(await evaluate(`document.querySelector('.importEditor').textContent.includes('ID 314615') && document.querySelector('.importEditor').textContent.includes('Articolo di esempio')`));
+  assert.ok(await evaluate(`document.querySelector('.importCatalogPrice').textContent.includes('250,00 EUR') && document.querySelector('.importCatalogPrice').textContent.includes('200,00 EUR')`));
   assert.ok(await evaluate(`document.querySelector('.importStock').textContent.includes('Prodotto disponibile') && document.querySelector('.importStock dd').textContent==='6'`));
   await setField('Quantità','7');
   assert.ok(await evaluate(`document.querySelector('.importStock').textContent.includes('Scorte insufficienti') && document.querySelectorAll('.importStock dd')[1].textContent==='7'`));
   await setField('Quantità','1');
-  shop.records.stock_availables[0].quantity='0';await click('Verifica disponibilità');
+  shop.records.stock_availables[0].quantity='0';await click('Aggiorna prezzi e disponibilità');
   await waitFor(`!document.querySelector('.importEditor').disabled && document.querySelector('.importStock').textContent.includes('Prodotto esaurito')`);
-  shop.disabled.add('stock_availables:get');await click('Verifica disponibilità');
+  shop.disabled.add('stock_availables:get');await click('Aggiorna prezzi e disponibilità');
   await waitFor(`!document.querySelector('.importEditor').disabled && document.querySelector('.importStock').textContent.includes('Disponibilità non verificata')`);
   assert.ok(await evaluate(`document.querySelector('.importStock').textContent.includes('GET su stock_availables') && document.querySelector('.importStock dd').textContent==='Da verificare'`));
-  shop.disabled.delete('stock_availables:get');shop.records.stock_availables[0].quantity='6';await click('Verifica disponibilità');
+  shop.disabled.delete('stock_availables:get');shop.records.stock_availables[0].quantity='6';await click('Aggiorna prezzi e disponibilità');
   await waitFor(`!document.querySelector('.importEditor').disabled && document.querySelector('.importStock').textContent.includes('Prodotto disponibile')`);
   assert.equal(await evaluate(`document.querySelectorAll('.importEditor select').length`),6);
   assert.equal(await evaluate(`[...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Nome e cognome destinatario').querySelector('input').value`),'ANTON STEFAN EXEMPEL');
@@ -236,7 +237,7 @@ try {
   await send('DOM.setFileInputFiles',{nodeId:secondNode.nodeId,files:[path.join(root,'scripts','fixtures','order-sample-fr.csv')]});
   await waitFor(`document.querySelector('.importEditor')?.textContent.includes('Articolo francese di esempio')`);
   assert.equal(await evaluate(` document.querySelector('.importEditor').querySelector('input').value`),'1064709047512251875');
-  assert.equal(await evaluate(`[...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Nome e cognome destinatario').querySelector('input').value`),'ERIC LAMARGUE');
+  assert.equal(await evaluate(`[...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Nome e cognome destinatario').querySelector('input').value`),'CLIENTE ESEMPIO');
   assert.equal(await evaluate(`[...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Paese di consegna').querySelector('select').value`),'8');
   assert.equal(await evaluate(`[...document.querySelectorAll('.importEditor label')].find(l=>l.firstElementChild.textContent==='Prezzo unitario IVA esclusa (destinazione)').querySelector('input').value`),'363.94');
   shop.failures.set('POST:orders',['before']);
@@ -302,7 +303,7 @@ try {
   await evaluate("document.querySelector('.importResult .importConfirm input[type=checkbox]').click()");await click('Completa importazione');
   await waitFor(`document.querySelector('.orderImportPage').getAttribute('aria-busy')==='false' && document.querySelector('.importResult')?.textContent.includes('Ordine creato, importi allineati')`);
   assert.ok(await evaluate(`document.querySelector('.importResult').textContent.includes('non è stato ricalcolato') && document.querySelector('.importResult').textContent.includes('Pagamento registrato')`));
-  assert.ok(await evaluate(`document.querySelector('.importReceipt').textContent.includes('ERIC LAMARGUE')`));
+  assert.ok(await evaluate(`document.querySelector('.importReceipt').textContent.includes('CLIENTE ESEMPIO')`));
   assert.equal(shop.calls.filter(call=>call.method==='POST'&&call.resource==='orders').length,4);
   assert.equal(Number(shop.records.order_payments.at(-1).amount),504.6);
   for(const width of [1440,375]){

@@ -6,6 +6,8 @@ import { normalizeImportDraft, IMPORT_CUSTOMER_ID, IMPORT_INVOICE_ADDRESS, CSV_C
 import { verifyImportInvoiceAddress } from './orderImportBilling.js';
 import { hasAppliedCsvRounding } from '../shared/order-import-rounding.js';
 import { readImportStock } from './orderImportStock.js';
+import { readImportCatalogPrice } from './orderImportCatalogPrice.js';
+import { catalogPriceContext } from '../shared/order-import-catalog-price.js';
 import { importStockPresentation } from '../shared/order-import-stock.js';
 import { resolveDestinationTaxes } from './orderImportTax.js';
 import { getImportStatePlan } from './orderImportState.js';
@@ -220,6 +222,14 @@ export async function resolveImportDraft(input, client) {
       } catch { lookupIssues.push('Paese del CSV non risolto: selezionalo manualmente.'); }
     }
   }
+  let priceCursor=0;const priceCache=new Map();
+  await Promise.all(Array.from({length:Math.min(4,draft.items.length)},async()=>{
+    while(priceCursor<draft.items.length){
+      const row=draft.items[priceCursor++];const key=catalogPriceContext(draft,row);
+      if(!priceCache.has(key))priceCache.set(key,rawProducts.has(row.productId)?readImportCatalogPrice(client,draft,row):Promise.resolve(null));
+      row.catalogPrice=await priceCache.get(key);
+    }
+  }));
   const taxResult=await resolveDestinationTaxes(draft,client,{taxEnabled:defaults.taxEnabled});
   return {...taxResult.draft,internalNotes:buildImportNotes(draft),lookupIssues:[...lookupIssues,...taxResult.issues]};
 }

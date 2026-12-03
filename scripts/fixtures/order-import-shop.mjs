@@ -44,7 +44,7 @@ export function createImportShopFixture() {
     let response;
     if(req.method==='GET'){
       if(disabled.has(`${resource}:get`))return respond(res,{errors:{error:'Permission denied'}},403);
-      if(resourceId){const row=records[resource].find(r=>String(r.id)===resourceId);return row?respond(res,{[entityName]:row}):respond(res,{errors:{error:'Not found'}},404);}
+      if(resourceId){const row=records[resource].find(r=>String(r.id)===resourceId);if(row&&resource==='products'&&url.searchParams.has('price[console_catalog_incl][use_tax]')){const rate=url.searchParams.get('price[console_catalog_incl][country]')==='18'?1.25:1.2;return respond(res,{product:{...row,console_catalog_incl:(200*rate).toFixed(6),console_catalog_excl:'200.000000'}});}return row?respond(res,{[entityName]:row}):respond(res,{errors:{error:'Not found'}},404);}
       let found=[...records[resource]];
       for(const [key,value]of url.searchParams){const match=key.match(/^filter\[(.+)\]$/);if(!match)continue;const needle=value.replace(/^%?\[/,'').replace(/\]%?$/,'');found=found.filter(row=>needle.split('|').includes(String(row[match[1]]??'')));}
       if(url.searchParams.get('sort')==='[id_DESC]')found.sort((a,b)=>Number(b.id)-Number(a.id));

@@ -5305,3 +5305,8 @@ input[type='checkbox'] {
     transition-duration: 0.01ms !important;
   }
 }
+
+.importCatalogPrice { display: grid; gap: var(--space-2xs); padding: var(--space-sm) 0; border-top: 1px solid var(--color-border-subtle); }
+.importCatalogPrice > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2xs) var(--space-md); }
+.importCatalogPrice span, .importCatalogPrice small { color: var(--color-text-secondary); }
+.importCatalogPrice strong { font-variant-numeric: tabular-nums; }
