@@ -5310,3 +5310,12 @@ input[type='checkbox'] {
 .importCatalogPrice > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2xs) var(--space-md); }
 .importCatalogPrice span, .importCatalogPrice small { color: var(--color-text-secondary); }
 .importCatalogPrice strong { font-variant-numeric: tabular-nums; }
+
+.importProductChecks { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--space-md); padding-top: var(--space-sm); border-top: 1px solid var(--color-border-subtle); }
+.importProductChecks > .importStock { grid-template-columns: minmax(0, 1fr); border-top: 0; padding-top: 0; }
+.importProductChecks > .importCatalogPrice { border-top: 0; border-left: 1px solid var(--color-border-subtle); padding: 0 0 0 var(--space-md); }
+.importProductChecks > * { min-width: 0; }
+@media (max-width: 900px) {
+  .importProductChecks { grid-template-columns: minmax(0, 1fr); }
+  .importProductChecks > .importCatalogPrice { border-left: 0; border-top: 1px solid var(--color-border-subtle); padding: var(--space-sm) 0 0; }
+}

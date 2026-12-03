@@ -288,7 +288,7 @@ export default function OrderImportPage({ request }) {
           <Input label="ID prodotto PrestaShop (item_identifier)" value={row.identifier} inputMode="numeric" onChange={(v)=>item(index,{identifier:v,name:'',reference:'',combinationIds:[]})}/>
           <Input label="Quantità" value={row.quantity} type="number" min="1" step="1" onChange={(v)=>item(index,{quantity:v})}/>
           <Input label="Prezzo unitario IVA inclusa" value={row.priceIncl} inputMode="decimal" onChange={(v)=>item(index,{priceIncl:v})}/>
-        </div><OrderImportCatalogPrice draft={draft} item={row} currency={currency}/><OrderImportStock draft={draft} item={row}/><details className="importTechnicalDetails"><summary>Combinazione e dettaglio IVA</summary><div className="importFormGrid">
+        </div><div className="importProductChecks"><OrderImportStock draft={draft} item={row}/><OrderImportCatalogPrice draft={draft} item={row} currency={currency}/></div><details className="importTechnicalDetails"><summary>Combinazione e dettaglio IVA</summary><div className="importFormGrid">
           <Input label="ID combinazione (0 se assente)" value={row.productAttributeId} inputMode="numeric" onChange={(v)=>item(index,{productAttributeId:v})}/>
           <Input label="Prezzo unitario IVA esclusa (destinazione)" value={netDisplay(row.priceExcl)} placeholder="IVA da verificare" readOnly/>
           <Input label="Aliquota IVA prodotto" value={row.taxRate==null?'Da verificare su PrestaShop':`${row.taxRate}%`} readOnly/>
